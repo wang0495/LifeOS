@@ -1,0 +1,92 @@
+/* IntegratedView.css */
+
+.integrated-view {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 16px;
+  height: 100%;
+  width: 100%;
+  background-color: var(--background-color);
+  overflow: hidden;
+}
+
+.integrated-view__column {
+  background-color: var(--card-background);
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.integrated-view__tasks {
+  /* 任务列表样式 */
+  min-width: 300px;
+  max-width: 400px;
+}
+
+.integrated-view__calendar {
+  /* 日历样式 */
+  flex: 1;
+  min-width: 600px;
+}
+
+.integrated-view__pomodoro {
+  /* 番茄钟样式 */
+  min-width: 300px;
+  max-width: 400px;
+}
+
+/* 响应式设计 */
+@media (max-width: 1400px) {
+  .integrated-view {
+    grid-template-columns: 1fr 2fr;
+    grid-template-rows: 1fr auto;
+  }
+  
+  .integrated-view__pomodoro {
+    grid-column: 1 / -1;
+    max-width: none;
+    min-height: 300px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .integrated-view {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto;
+  }
+  
+  .integrated-view__tasks,
+  .integrated-view__calendar,
+  .integrated-view__pomodoro {
+    max-width: none;
+    min-width: 100%;
+    min-height: 400px;
+  }
+}
+
+/* 滚动条样式 */
+.integrated-view__column::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.integrated-view__column::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+.integrated-view__column::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.integrated-view__column::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* 确保子组件填充整个空间 */
+.integrated-view__column > * {
+  flex: 1;
+  width: 100%;
+}

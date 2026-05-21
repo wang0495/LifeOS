@@ -1,0 +1,27 @@
+node_modules/
+dist/
+assets/
+.vite/
+
+# 数据与运行时
+data/sop_acebase/
+*.acebase
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# IDE / 工具缓存
+.arts/
+.claude/
+.codeartsdoer/
+.trae/
+*.tsbuildinfo
+
+# 参考资料包
+参考/
+
+# 临时文件
+*.log
+backend/data/logs.json

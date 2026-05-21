@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物理教具演示库 - 胥卓敏的个人教学资源</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            color: #fff;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 40px 0 50px;
+        }
+
+        header h1 {
+            font-size: 2.8em;
+            background: linear-gradient(90deg, #00d4ff, #7c3aed, #f472b6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 15px;
+        }
+
+        header p {
+            color: #94a3b8;
+            font-size: 1.2em;
+        }
+
+        .intro-box {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 25px 30px;
+            margin-bottom: 40px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .intro-box h2 {
+            color: #60a5fa;
+            margin-bottom: 12px;
+            font-size: 1.3em;
+        }
+
+        .intro-box p {
+            color: #cbd5e1;
+            line-height: 1.8;
+        }
+
+        .section-title {
+            font-size: 1.5em;
+            color: #94a3b8;
+            margin-bottom: 25px;
+            padding-bottom: 12px;
+            border-bottom: 2px solid rgba(148, 163, 184, 0.2);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 25px;
+            margin-bottom: 50px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+            text-decoration: none;
+            color: inherit;
+            display: block;
+        }
+
+        .card:hover {
+            transform: translateY(-8px);
+            border-color: rgba(96, 165, 250, 0.4);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .card-icon {
+            font-size: 3em;
+            margin-bottom: 15px;
+        }
+
+        .card h3 {
+            font-size: 1.3em;
+            margin-bottom: 12px;
+            color: #e2e8f0;
+        }
+
+        .card p {
+            color: #94a3b8;
+            font-size: 0.95em;
+            line-height: 1.6;
+            margin-bottom: 15px;
+        }
+
+        .card-tags {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .tag {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8em;
+            font-weight: 500;
+        }
+
+        .tag-physics {
+            background: rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+        }
+
+        .tag-interactive {
+            background: rgba(16, 185, 129, 0.2);
+            color: #34d399;
+        }
+
+        .tag-animation {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fbbf24;
+        }
+
+        .coming-soon {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .coming-soon:hover {
+            transform: none;
+            box-shadow: none;
+        }
+
+        .coming-soon .card-icon {
+            filter: grayscale(0.5);
+        }
+
+        footer {
+            text-align: center;
+            padding: 30px 0;
+            color: #64748b;
+            font-size: 0.9em;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 40px;
+        }
+
+        @media (max-width: 768px) {
+            header h1 {
+                font-size: 2em;
+            }
+
+            .cards-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>🔬 物理学习笔记</h1>
+            <p>胥卓敏的物理学习笔记 - 用交互式动画让物理学习更生动</p>
+        </header>
+
+        <div class="intro-box">
+            <h2>📚 关于本站</h2>
+            <p>这是一个物理学习笔记，通过交互式动画和可视化演示，帮助学生更直观地理解物理概念。
+                所有演示都基于高中物理知识，不涉及高等数学，让学习变得更加简单有趣。</p>
+        </div>
+
+        <h2 class="section-title">📂 已完成的演示</h2>
+
+        <div class="cards-grid">
+            <a href="chase-problem.html" class="card">
+                <div class="card-icon">🚗</div>
+                <h3>追击问题动画演示</h3>
+                <p>通过可视化展示"速度相等时距离达到极值"的物理原理，包含赛道动画、速度-时间图和距离-时间图。</p>
+                <div class="card-tags">
+                    <span class="tag tag-physics">力学</span>
+                    <span class="tag tag-interactive">交互式</span>
+                    <span class="tag tag-animation">动画演示</span>
+                </div>
+            </a>
+        </div>
+
+        <h2 class="section-title">🚧 正在开发</h2>
+
+        <div class="cards-grid">
+            <div class="card coming-soon">
+                <div class="card-icon">🌊</div>
+                <h3>波动与振动演示</h3>
+                <p>正弦波、驻波、波的干涉等概念的动画演示。</p>
+                <div class="card-tags">
+                    <span class="tag tag-physics">波动</span>
+                    <span class="tag tag-animation">动画演示</span>
+                </div>
+            </div>
+
+            <div class="card coming-soon">
+                <div class="card-icon">⚡</div>
+                <h3>电磁场可视化</h3>
+                <p>电场线、磁场线、电磁感应的三维可视化演示。</p>
+                <div class="card-tags">
+                    <span class="tag tag-physics">电磁学</span>
+                    <span class="tag tag-interactive">3D可视化</span>
+                </div>
+            </div>
+
+            <div class="card coming-soon">
+                <div class="card-icon">🌍</div>
+                <h3>天体运动模拟</h3>
+                <p>行星轨道、卫星运动、万有引力定律的可视化演示。</p>
+                <div class="card-tags">
+                    <span class="tag tag-physics">天体物理</span>
+                    <span class="tag tag-animation">模拟演示</span>
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            <p>© 2025 胥卓敏 - 物理学习笔记 | 让物理学习更有趣</p>
+        </footer>
+    </div>
+</body>
+
+</html>
