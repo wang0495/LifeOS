@@ -25,8 +25,8 @@ const WriteDiaryInputSchema = z.object({
     'happy', 'calm', 'confident', 'grateful', 'neutral',
     'focused', 'tired', 'anxious', 'frustrated', 'angry', 'sad'
   ]).optional(),
-  /** 情绪强度（可选，1-5） */
-  emotionIntensity: z.number().min(1).max(5).int().optional(),
+  /** 情绪强度（可选，1-5，超出范围自动 clamp） */
+  emotionIntensity: z.number().min(1).max(10).int().optional().transform(v => v ? Math.min(v, 5) : v),
   /** 情绪触发因素（可选） */
   emotionTriggers: z.array(z.string()).optional().default([]),
   /** 情绪备注（可选） */

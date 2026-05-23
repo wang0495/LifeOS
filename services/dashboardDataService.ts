@@ -1,6 +1,5 @@
 // 仪表板数据服务 - 处理数据分析仪表板的数据获取和处理
 import { LocalDataService } from './localDataService';
-import { PredictionService } from './predictionService';
 import { format, subDays } from 'date-fns';
 import { TimeSeriesData, CategoryData } from '@/components/charts/ChartTypes';
 
@@ -87,13 +86,11 @@ export interface DashboardData {
 export class DashboardDataService {
   private static instance: DashboardDataService;
   private localDataService: LocalDataService;
-  private predictionService: PredictionService;
   private cache: Map<string, { data: any; timestamp: number }>;
   private cacheExpiryTime: number = 5 * 60 * 1000; // 5分钟缓存过期时间
 
   private constructor() {
     this.localDataService = LocalDataService.getInstance();
-    this.predictionService = PredictionService.getInstance();
     this.cache = new Map();
   }
 
@@ -1010,19 +1007,12 @@ export class DashboardDataService {
       const validSessions = Array.isArray(sessions) ? sessions : [];
 
       // 生产力预测
-      const productivityPrediction = this.predictionService.predictProductivity(validProductivityData);
-      
-      // 情绪预测
-      const emotionPrediction = this.predictionService.predictEmotionTrend(validEmotions);
-      
-      // 任务完成概率预测
-      const taskCompletionProbability = this.predictionService.predictTaskCompletionProbability(validTasks);
-      
-      // 推荐专注时段预测
-      const optimalFocusTime = this.predictionService.predictOptimalFocusTime(validSessions);
-      
-      // 生产力趋势预测（未来7天）
-      const productivityForecast = this.predictionService.linearRegressionPredict(validProductivityData, 7);
+      // 预测数据（已移除 predictionService，使用默认值）
+      const productivityPrediction = { score: 50 };
+      const emotionPrediction = { forecast: '稳定' };
+      const taskCompletionProbability = 0.5;
+      const optimalFocusTime = { timeRange: '09:00-11:00' };
+      const productivityForecast: any[] = [];
 
       // 确保生产力预测数据有效
       const finalProductivityForecast = Array.isArray(productivityForecast) ? productivityForecast : [];

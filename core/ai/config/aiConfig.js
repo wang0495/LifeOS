@@ -35,8 +35,13 @@
  * @property {Object} [overrideParams] - 覆盖参数
  */
 
-// 从环境变量获取API密钥（支持浏览器和Node.js环境）
+// 从环境变量获取API密钥（支持 Vite、浏览器和Node.js环境）
 function getEnvVar(name, defaultValue = '') {
+  // Vite 注入的环境变量（.env 文件中 VITE_ 前缀的变量）
+  if (typeof import.meta !== 'undefined' && import.meta.env) {
+    const val = import.meta.env[name];
+    if (val) return val;
+  }
   // 浏览器环境
   if (typeof window !== 'undefined' && window.__ENV__) {
     return window.__ENV__[name] || defaultValue;
@@ -58,6 +63,22 @@ function getEnvVar(name, defaultValue = '') {
  * - 其他OpenAI兼容API
  */
 export const MODEL_CONFIGS = {
+  // ========== DeepSeek（主力对话模型） ==========
+  'deepseek-v4-flash': {
+    model: 'deepseek-v4-flash',
+    provider: 'openai',  // DeepSeek 兼容 OpenAI 协议
+    baseURL: 'https://api.deepseek.com',
+    contextWindow: 64000,
+    capabilities: ['chat', 'classification', 'extraction', 'tool_use'],
+    defaultParams: {
+      temperature: 0.8,
+      max_tokens: 4096,
+      top_p: 0.9,
+    },
+    timeout: 60000,
+    maxRetries: 2,
+  },
+
   // ========== 轻量模型（用于意图分类、实体提取等简单任务） ==========
   'gpt-4o-mini': {
     model: 'gpt-4o-mini',
@@ -209,8 +230,8 @@ export const ROUTE_CONFIGS = [
   {
     taskType: 'chat',
     description: '日常对话',
-    primaryModel: 'glm-4-plus',
-    fallbackModels: ['gpt-4o', 'qwen-plus'],
+    primaryModel: 'deepseek-v4-flash',
+    fallbackModels: ['glm-4-flash'],
     overrideParams: {},
   },
   {
@@ -256,8 +277,8 @@ export const ROUTE_CONFIGS = [
   {
     taskType: 'tool_use',
     description: '工具调用、函数调用',
-    primaryModel: 'glm-4-plus',
-    fallbackModels: ['gpt-4o', 'claude-sonnet'],
+    primaryModel: 'deepseek-v4-flash',
+    fallbackModels: ['glm-4-flash'],
     overrideParams: {
       temperature: 0.3,
       max_tokens: 4096,
@@ -273,7 +294,7 @@ export const AI_CONFIG = {
    * 默认模型（用于未指定模型的请求）
    * 注意：此值可通过环境变量 AI_DEFAULT_MODEL 覆盖
    */
-  defaultModel: getEnvVar('AI_DEFAULT_MODEL', 'glm-4-plus'),
+  defaultModel: getEnvVar('AI_DEFAULT_MODEL', 'deepseek-v4-flash'),
 
   /**
    * 备用模型（当主模型不可用时使用）
@@ -286,9 +307,9 @@ export const AI_CONFIG = {
    * 注意：必须通过环境变量设置，禁止硬编码
    */
   apiKeys: {
-    openai: getEnvVar('OPENAI_API_KEY', ''),
-    anthropic: getEnvVar('ANTHROPIC_API_KEY', ''),
-    siliconflow: getEnvVar('SILICONFLOW_API_KEY', ''),
+    openai: getEnvVar('VITE_OPENAI_API_KEY', '') || getEnvVar('VITE_DEEPSEEK_API_KEY', ''),
+    anthropic: getEnvVar('VITE_ANTHROPIC_API_KEY', ''),
+    siliconflow: getEnvVar('VITE_SILICONFLOW_API_KEY', ''),
   },
 
   /**

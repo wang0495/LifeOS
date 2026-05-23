@@ -806,12 +806,17 @@ export class ErrorClassifier {
       );
     }
 
-    // 原生超时/连接错误检查
+    // 超时/连接/中止错误检查（兼容浏览器环境）
     if (error instanceof Error) {
+      const name = error.name || '';
+      const msg = error.message || '';
       if (
-        error instanceof TimeoutError
-        || error instanceof ConnectionError
-        || error instanceof DOMException && error.name === 'AbortError'
+        name === 'TimeoutError'
+        || name === 'ConnectionError'
+        || msg.toLowerCase().includes('timeout')
+        || msg.toLowerCase().includes('network')
+        || msg.toLowerCase().includes('fetch')
+        || (error instanceof DOMException && error.name === 'AbortError')
       ) {
         return ErrorClassifier.buildClassifiedError(
           FailoverReason.Timeout,

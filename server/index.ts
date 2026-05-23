@@ -32,6 +32,64 @@ app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/data`, dataRoutes);
 app.use(`${API_PREFIX}/logs`, logsRoutes);
 
+// IP 定位 — 服务端请求，无 CORS 限制
+app.get(`${API_PREFIX}/location`, async (req, res) => {
+  try {
+    // 从请求中提取真实客户端 IP
+    const forwarded = req.headers['x-forwarded-for'];
+    let ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress || '';
+    if (!ip || ip === '::1' || ip === '127.0.0.1' || ip === '::ffff:127.0.0.1') {
+      ip = '';
+    }
+
+    // 方案1: 高德 IP 定位 REST API（对中国 IP 最准确）
+    const amapKey = process.env.AMAP_KEY || '2df3d108843bdc057fdf1e23918ba2f9';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const amapUrl = `https://restapi.amap.com/v3/ip${ip ? `?ip=${ip}&` : '?'}key=${amapKey}`;
+      const amapRes = await fetch(amapUrl, { signal: controller.signal });
+      clearTimeout(timer);
+      const amapData = await amapRes.json();
+
+      if (amapData.status === '1' && amapData.city) {
+        // 高德返回 rectangle: "左下经度,左下纬度;右上经度,右上纬度"
+        const rect = amapData.rectangle;
+        let lat: number, lon: number;
+        if (rect) {
+          const parts = rect.split(';');
+          const [lon1, lat1] = parts[0].split(',').map(Number);
+          const [lon2, lat2] = parts[1].split(',').map(Number);
+          lon = (lon1 + lon2) / 2;
+          lat = (lat1 + lat2) / 2;
+        } else {
+          lat = 28.23; lon = 112.94;
+        }
+        res.json({ city: amapData.city, province: amapData.province, lat, lon });
+        return;
+      }
+    } catch (e: any) {
+      console.warn('[Location API] 高德定位失败:', e.message);
+    }
+
+    // 方案2: ip-api.com 兜底
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const url = ip
+      ? `http://ip-api.com/json/${ip}?lang=zh-CN&fields=status,country,regionName,city,lat,lon`
+      : `http://ip-api.com/json/?lang=zh-CN&fields=status,country,regionName,city,lat,lon`;
+    const apiRes = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!apiRes.ok) throw new Error(`ip-api 返回 ${apiRes.status}`);
+    const data = await apiRes.json();
+    if (data.status !== 'success') throw new Error('ip-api 查询失败: ' + JSON.stringify(data));
+    res.json({ city: data.city, province: data.regionName, lat: data.lat, lon: data.lon });
+  } catch (err: any) {
+    console.warn('[Location API] 定位失败:', err.message);
+    res.json({ city: '长沙', province: '湖南', lat: 28.23, lon: 112.94 });
+  }
+});
+
 // 健康检查路由
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: Date.now() });

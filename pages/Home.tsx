@@ -9,6 +9,7 @@ import { dataManager } from '../core/data/DataManager';
 import { FileFormat } from '../components/import-export/ImportExportButton';
 import ResetButton from '../components/common/ResetButton';
 import { clearLocalStorage } from '../services/storageService';
+import LingxiStatusCard from '../components/lingxi/LingxiStatusCard';
 
 const Home: React.FC = () => {
   const navigate = useNavigate();
@@ -258,7 +259,14 @@ const Home: React.FC = () => {
       </div>
       
       <div className="page-divider"></div>
-      
+
+      {/* 灵犀状态 */}
+      <div className="page-content">
+        <LingxiStatusCard />
+      </div>
+
+      <div className="page-divider"></div>
+
       {/* 功能入口卡片 */}
       <div className="page-content">
         <h2 className="section-title">功能模块</h2>

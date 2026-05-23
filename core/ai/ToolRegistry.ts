@@ -9,6 +9,25 @@ import { Tool, ToolCategory, ToolRegistration } from './Tool';
 import { TaskCreateTool, TaskGetTool, TaskListTool, TaskUpdateTool } from '../tasks/tools';
 
 /**
+ * 将 Zod v4 schema 转换为 OpenAI 兼容的 JSON Schema
+ * 
+ * Zod v4 自带 toJSONSchema() 方法，直接使用即可。
+ * 只需去掉 $schema 和 additionalProperties（OpenAI 不接受这些字段）。
+ */
+function schemaToJsonSchema(schema: any): Record<string, unknown> {
+  if (!schema) return { type: 'object', properties: {} };
+  try {
+    if (typeof schema.toJSONSchema === 'function') {
+      const raw = schema.toJSONSchema();
+      // 清理 OpenAI 不兼容的字段
+      const { $schema, additionalProperties, ...rest } = raw;
+      return rest;
+    }
+  } catch { /* fallback */ }
+  return { type: 'object', properties: {} };
+}
+
+/**
  * 工具注册中心
  * 
  * 提供工具的注册、查询、分类等功能。
@@ -312,7 +331,7 @@ export class ToolRegistry {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: tool.inputSchema ? (tool.inputSchema as any).description || {} : {}
+        parameters: tool.inputSchema ? schemaToJsonSchema(tool.inputSchema) : { type: 'object', properties: {} }
       }
     }));
   }

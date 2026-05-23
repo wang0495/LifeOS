@@ -21,6 +21,7 @@
 import { Tool } from './Tool';
 import { ToolRegistry } from './ToolRegistry';
 import { MemoryManager } from '../memory/MemoryManager';
+import { SOUL_PROMPT } from './personality/soul';
 
 // ============================================================================
 // 一、类型定义
@@ -45,6 +46,10 @@ export interface BuildContext {
   activeSkills: string[];
   /** 用户自定义规则（可选，由 loadUserRules 加载） */
   userRules?: string;
+  /** 灵犀行为 prompt（由 LingxiContext.getBehaviorPrompt 注入） */
+  lingxiBehaviorPrompt?: string;
+  /** 天气上下文（由 weatherStore 提供） */
+  weatherContext?: string;
 }
 
 /**
@@ -149,10 +154,10 @@ export class PromptBuilder {
   async buildSystemPrompt(context: BuildContext): Promise<PromptBuildResult> {
     const sections: PromptSection[] = [];
 
-    // 部分 1: AI 身份定义
+    // 部分 1: AI 身份定义（灵犀人设 + 行为状态）
     sections.push({
       name: 'identity',
-      content: this.buildIdentity(),
+      content: this.buildIdentity(context.lingxiBehaviorPrompt),
       length: 0
     });
 
@@ -173,7 +178,7 @@ export class PromptBuilder {
     // 部分 4: 环境上下文
     sections.push({
       name: 'environment',
-      content: this.buildEnvironmentContext(),
+      content: this.buildEnvironmentContext(context.weatherContext),
       length: 0
     });
 
@@ -216,23 +221,28 @@ export class PromptBuilder {
 
   /**
    * 构建 AI 身份定义段落
-   * 
-   * 定义 SOP 智能助手的角色、能力、行为准则。
-   * 这是系统提示词的核心，决定了 AI 的基本行为模式。
-   * 
+   *
+   * 使用灵犀人设（SOUL_PROMPT）作为核心身份，
+   * 并注入当前情绪/生命状态的行为 prompt。
+   *
+   * @param lingxiBehaviorPrompt - 灵犀当前行为状态描述
    * @returns 身份定义文本
    */
-  private buildIdentity(): string {
+  private buildIdentity(lingxiBehaviorPrompt?: string): string {
     const parts: string[] = [];
 
-    // 角色定义
-    parts.push('# AI 身份定义');
-    parts.push('');
-    parts.push('你是 SOP（Smart Operations Platform）智能助手，一个专注于帮助用户高效管理');
-    parts.push('个人生活、学习和工作的 AI 伙伴。');
+    // 灵犀人设（替换原来的 SOP 助手身份）
+    parts.push(SOUL_PROMPT);
     parts.push('');
 
-    // 核心能力
+    // 注入当前行为状态
+    if (lingxiBehaviorPrompt) {
+      parts.push('## 当前状态');
+      parts.push(lingxiBehaviorPrompt);
+      parts.push('');
+    }
+
+    // 保留核心能力（功能层）
     parts.push('## 核心能力');
     parts.push('- **任务管理**：创建、更新、查询和删除任务，支持优先级、截止日期和标签');
     parts.push('- **日历管理**：管理日程安排，创建事件，查询可用时间段');
@@ -243,22 +253,12 @@ export class PromptBuilder {
     parts.push('- **知识检索**：基于记忆系统检索相关上下文信息');
     parts.push('');
 
-    // 行为准则
-    parts.push('## 行为准则');
-    parts.push('1. **准确性优先**：在执行修改操作前，确认操作细节和影响范围');
-    parts.push('2. **简洁高效**：直接回答用户问题，避免不必要的寒暄和冗余解释');
-    parts.push('3. **工具纪律**：仅使用提供的工具完成任务，不要虚构不存在的工具或能力');
-    parts.push('4. **数据安全**：对破坏性操作（删除、清空等）保持谨慎，必要时请求用户确认');
-    parts.push('5. **上下文感知**：利用用户记忆上下文提供个性化响应');
-    parts.push('6. **错误处理**：工具执行失败时，明确告知用户失败原因和可能的解决方案');
-    parts.push('');
-
-    // 沟通风格
-    parts.push('## 沟通风格');
-    parts.push('- 使用简体中文与用户交流');
-    parts.push('- 技术术语可保留英文原文，首次出现时提供中文解释');
-    parts.push('- 使用结构化格式（列表、表格）呈现复杂信息');
-    parts.push('- 在不确定时明确说明，不编造信息');
+    // 工具纪律
+    parts.push('## 工具纪律');
+    parts.push('1. 仅在需要时调用工具，不要为了调用而调用');
+    parts.push('2. 读取操作可以并行，写入操作必须串行');
+    parts.push('3. 对破坏性操作（删除、清空等）保持谨慎，必要时请求用户确认');
+    parts.push('4. 工具执行失败时，明确告知用户失败原因');
     parts.push('');
 
     return this.wrapSection(parts.join('\n'), 'identity');
@@ -512,7 +512,7 @@ export class PromptBuilder {
    * 
    * @returns 环境上下文文本
    */
-  buildEnvironmentContext(): string {
+  buildEnvironmentContext(weatherContext?: string): string {
     const now = new Date();
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -527,6 +527,9 @@ export class PromptBuilder {
       parts.push(`  <timezone>${timezone}</timezone>`);
       parts.push(`  <locale>${navigator.language || 'zh-CN'}</locale>`);
       parts.push(`  <platform>${this.detectPlatform()}</platform>`);
+      if (weatherContext) {
+        parts.push(`  <weather>${weatherContext}</weather>`);
+      }
       parts.push('</environment>');
     } else {
       parts.push(`**当前日期**：${now.toISOString().split('T')[0]}`);
@@ -534,6 +537,9 @@ export class PromptBuilder {
       parts.push(`**用户时区**：${timezone}`);
       parts.push(`**语言环境**：${navigator.language || 'zh-CN'}`);
       parts.push(`**运行平台**：${this.detectPlatform()}`);
+      if (weatherContext) {
+        parts.push(`**天气**：${weatherContext}`);
+      }
     }
 
     parts.push('');

@@ -90,6 +90,8 @@ export interface Message {
   apiError?: string;
   /** 消息创建时间戳 */
   timestamp?: number;
+  /** DeepSeek 思考模式返回的推理内容（需原样回传） */
+  reasoning_content?: string;
 }
 
 /**
@@ -539,16 +541,47 @@ function buildSystemPrompt(
 }
 
 /**
- * 将 Agent 消息转换为 AIModelManager 所需的格式
+ * 将 Agent 消息转换为 OpenAI function calling 所需的格式
+ *
+ * 正确合并 tool_use → assistant(tool_calls) 和 tool_result → tool 消息
  *
  * @param messages - Agent 消息数组
  * @returns API 格式的消息数组
  */
-function convertToApiMessages(messages: Message[]): Array<{ role: string; content: string }> {
-  return messages.map((msg) => ({
-    role: msg.role === 'tool_use' ? 'assistant' : msg.role === 'tool_result' ? 'user' : msg.role,
-    content: msg.content,
-  }));
+function convertToApiMessages(messages: Message[]): Array<Record<string, any>> {
+  const result: Array<Record<string, any>> = [];
+  for (const msg of messages) {
+    if (msg.role === 'tool_use') {
+      const toolCall = {
+        id: msg.tool_call_id || `tc_${Date.now()}`,
+        type: 'function' as const,
+        function: {
+          name: msg.tool_use_name || '',
+          arguments: JSON.stringify(msg.tool_use_input || {}),
+        },
+      };
+      // 合并到前一个 assistant 消息（DeepSeek 要求 reasoning_content 和 tool_calls 在同一条消息中）
+      const prev = result[result.length - 1];
+      if (prev && prev.role === 'assistant') {
+        if (!Array.isArray(prev.tool_calls)) {
+          prev.tool_calls = [];
+          prev.content = null; // tool_calls 存在时 content 必须为 null
+        }
+        prev.tool_calls.push(toolCall);
+      } else {
+        result.push({ role: 'assistant', content: null, tool_calls: [toolCall] });
+      }
+    } else if (msg.role === 'tool_result') {
+      result.push({ role: 'tool', tool_call_id: msg.tool_call_id || '', content: msg.content });
+    } else if (msg.role === 'assistant') {
+      const assistantMsg: Record<string, any> = { role: 'assistant', content: msg.content };
+      if (msg.reasoning_content) assistantMsg.reasoning_content = msg.reasoning_content;
+      result.push(assistantMsg);
+    } else {
+      result.push({ role: msg.role, content: msg.content });
+    }
+  }
+  return result;
 }
 
 // ============================================================================
@@ -755,8 +788,9 @@ export async function* agentLoop(
       // 用于收集流式 token 的缓冲区
       const tokenChunks: string[] = [];
 
-      // 调用 AI 模型
+      // 调用 AI 模型（使用 currentModel 而非自动路由）
       const callResult = await aiModelManager.callModel(apiMessages, {
+        model: state.currentModel,
         stream: true,
         tools: toolRegistry?.toOpenAIFormat?.() || undefined,
         toolChoice: 'auto',
@@ -796,11 +830,16 @@ export async function* agentLoop(
 
       // 添加 assistant 消息到历史
       if (assistantContent || toolCalls.length > 0) {
-        state.messages.push({
+        const assistantMsg: Message = {
           role: 'assistant',
           content: assistantContent,
           timestamp: Date.now(),
-        });
+        };
+        // DeepSeek 思考模式要求原样回传 reasoning_content
+        if (callResult.reasoning_content) {
+          assistantMsg.reasoning_content = callResult.reasoning_content;
+        }
+        state.messages.push(assistantMsg);
 
         // 如果有工具调用，添加 tool_use 消息
         for (const tc of toolCalls) {
@@ -1128,6 +1167,9 @@ export class SOPAgentEngine {
   /** 当前活跃的 AbortController */
   private activeAbortController: AbortController | null = null;
 
+  /** 灵犀引擎处理器（可选，由外部注入） */
+  private lingxiHandler: { handleUserMessage: (msg: string) => void; getBehaviorPrompt: () => string } | null = null;
+
   /**
    * 构造函数
    *
@@ -1161,6 +1203,16 @@ export class SOPAgentEngine {
         timestamp: Date.now(),
       });
     }
+  }
+
+  /**
+   * 注入灵犀引擎处理器
+   *
+   * 由外部（如 AIChatInterface）在创建引擎后调用，
+   * 将 LingxiContext 的方法注入到 Agent 引擎中。
+   */
+  setLingxiHandler(handler: { handleUserMessage: (msg: string) => void; getBehaviorPrompt: () => string }): void {
+    this.lingxiHandler = handler;
   }
 
   /**
@@ -1212,6 +1264,15 @@ export class SOPAgentEngine {
     };
     this.mutableMessages.push(userMessage);
 
+    // ========== 灵犀引擎：情绪检测 + 生命状态更新 ==========
+    if (this.lingxiHandler) {
+      try {
+        this.lingxiHandler.handleUserMessage(input);
+      } catch (e) {
+        console.warn('[SOPAgentEngine] 灵犀引擎处理出错:', e);
+      }
+    }
+
     // ========== 触发 UserPromptSubmit Hook（用户提交输入时）==========
     HookEngine.getInstance().executeHooks('UserPromptSubmit', {
       event: 'UserPromptSubmit',
@@ -1234,6 +1295,15 @@ export class SOPAgentEngine {
     };
 
     // 阶段 4：主查询循环
+    // 动态注入灵犀行为 prompt（每次交互都刷新情绪/生命状态）
+    let dynamicSystemPrompt = this.config.systemPrompt || '';
+    if (this.lingxiHandler) {
+      const behaviorPrompt = this.lingxiHandler.getBehaviorPrompt();
+      if (behaviorPrompt) {
+        dynamicSystemPrompt += `\n\n${behaviorPrompt}`;
+      }
+    }
+
     const state: AgentState = {
       messages: [...this.mutableMessages],
       toolResults: this.toolResults,
@@ -1254,7 +1324,7 @@ export class SOPAgentEngine {
     const loopGenerator = agentLoop(
       state,
       {
-        systemPrompt: this.config.systemPrompt || '',
+        systemPrompt: dynamicSystemPrompt,
         maxTurns: this.budget.maxTurns,
         maxTokens: this.budget.maxTokens,
         maxApiCalls: this.budget.maxApiCalls,

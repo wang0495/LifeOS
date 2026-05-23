@@ -171,7 +171,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggle }) => {
       items: [
         { id: 'workers-task-list', label: '工作清单', icon: '📋', path: '/workers-task-list' },
         { id: 'inbox-free', label: '灵感速记', icon: '📝', path: '/inbox-free' },
-        { id: 'today-task', label: '今天页任务', icon: '📅', path: '/today-task' },
       ]
     },
     {

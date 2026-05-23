@@ -35,7 +35,11 @@ export default defineConfig({
       clickUrl: 'https://www.trae.ai/solo?showJoin=1',
       autoTheme: true,
       autoThemeTarget: '#root'
-    }), 
+    }),
     tsconfigPaths()
   ],
+  test: {
+    include: ['tests/**/*.test.ts'],
+    exclude: ['node_modules', 'dist', '参考', 'backend'],
+  },
 })

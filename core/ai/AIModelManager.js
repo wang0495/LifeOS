@@ -810,6 +810,7 @@ export class AIModelManager extends EventEmitter {
             usage: result.usage || null,
             model: config.name,
             responseTime: totalTime,
+            reasoning_content: result.reasoning_content,
           };
         } catch (error) {
           const totalTime = Date.now() - startTime;
@@ -926,6 +927,11 @@ export class AIModelManager extends EventEmitter {
         top_p: params.top_p,
         stream: stream,
       };
+
+      // DeepSeek V4 关闭思考模式（默认开启，需显式关闭）
+      if (config.name && config.name.startsWith('deepseek')) {
+        requestBody.thinking = { type: 'disabled' };
+      }
 
       if (tools && tools.length > 0) {
         requestBody.tools = this._convertToOpenAITools(tools);
@@ -1219,6 +1225,7 @@ export class AIModelManager extends EventEmitter {
       toolCalls,
       finishReason: choice.finish_reason || 'stop',
       usage: data.usage || null,
+      reasoning_content: message.reasoning_content || undefined,
     };
   }
 
@@ -1275,13 +1282,15 @@ export class AIModelManager extends EventEmitter {
     const decoder = new TextDecoder();
     let buffer = '';
     let fullContent = '';
-    const allToolCalls = [];
+    let fullReasoning = '';
     let finishReason = 'stop';
+    // 工具调用累积器：按 index 累积 delta
+    const toolCallAccumulators = new Map();
 
     try {
       while (true) {
         const { done, value } = await reader.read();
-        
+
         if (done) {
           clearTimeout(timeoutId);
           break;
@@ -1301,11 +1310,22 @@ export class AIModelManager extends EventEmitter {
           const dataStr = trimmedLine.slice(5).trim();
           if (dataStr === '[DONE]') {
             clearTimeout(timeoutId);
+            // 组装最终的工具调用列表
+            const allToolCalls = [];
+            for (const [idx, acc] of toolCallAccumulators) {
+              allToolCalls.push({
+                id: acc.id || `tc_${idx}`,
+                name: acc.name,
+                input: acc.argsStr,
+                type: 'function',
+              });
+            }
             return {
               content: fullContent,
               toolCalls: allToolCalls,
               finishReason,
               usage: null,
+              reasoning_content: fullReasoning || undefined,
             };
           }
 
@@ -1320,7 +1340,19 @@ export class AIModelManager extends EventEmitter {
                   onChunk?.(parsed.content);
                 }
                 if (parsed.toolCall) {
-                  allToolCalls.push(parsed.toolCall);
+                  const idx = parsed.toolCall.index ?? 0;
+                  if (!toolCallAccumulators.has(idx)) {
+                    toolCallAccumulators.set(idx, {
+                      id: parsed.toolCall.id,
+                      name: parsed.toolCall.name,
+                      argsStr: parsed.toolCall.input || '',
+                    });
+                  } else {
+                    const acc = toolCallAccumulators.get(idx);
+                    if (parsed.toolCall.id) acc.id = parsed.toolCall.id;
+                    if (parsed.toolCall.name) acc.name = parsed.toolCall.name;
+                    if (parsed.toolCall.input) acc.argsStr += parsed.toolCall.input;
+                  }
                 }
                 if (parsed.finishReason) {
                   finishReason = parsed.finishReason;
@@ -1333,8 +1365,24 @@ export class AIModelManager extends EventEmitter {
                   fullContent += parsed.content;
                   onChunk?.(parsed.content);
                 }
+                if (parsed.reasoning_content) {
+                  fullReasoning += parsed.reasoning_content;
+                }
                 if (parsed.toolCall) {
-                  allToolCalls.push(parsed.toolCall);
+                  // 按 index 累积工具调用 delta
+                  const idx = parsed.toolCall.index ?? 0;
+                  if (!toolCallAccumulators.has(idx)) {
+                    toolCallAccumulators.set(idx, {
+                      id: parsed.toolCall.id,
+                      name: parsed.toolCall.name,
+                      argsStr: parsed.toolCall.input || '',
+                    });
+                  } else {
+                    const acc = toolCallAccumulators.get(idx);
+                    if (parsed.toolCall.id) acc.id = parsed.toolCall.id;
+                    if (parsed.toolCall.name) acc.name = parsed.toolCall.name;
+                    if (parsed.toolCall.input) acc.argsStr += parsed.toolCall.input;
+                  }
                 }
                 if (parsed.finishReason) {
                   finishReason = parsed.finishReason;
@@ -1348,11 +1396,22 @@ export class AIModelManager extends EventEmitter {
         }
       }
 
+      // 流结束但未收到 [DONE]，组装结果
+      const allToolCalls = [];
+      for (const [idx, acc] of toolCallAccumulators) {
+        allToolCalls.push({
+          id: acc.id || `tc_${idx}`,
+          name: acc.name,
+          input: acc.argsStr,
+          type: 'function',
+        });
+      }
       return {
         content: fullContent,
         toolCalls: allToolCalls,
         finishReason,
         usage: null,
+        reasoning_content: fullReasoning || undefined,
       };
     } catch (error) {
       clearTimeout(timeoutId);
@@ -1432,6 +1491,11 @@ export class AIModelManager extends EventEmitter {
 
     if (delta?.content) {
       result.content = delta.content;
+    }
+
+    // DeepSeek 思考模式的推理内容
+    if (delta?.reasoning_content) {
+      result.reasoning_content = delta.reasoning_content;
     }
 
     if (delta?.tool_calls && delta.tool_calls.length > 0) {

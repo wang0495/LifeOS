@@ -25,3 +25,8 @@ data/sop_acebase/
 # 临时文件
 *.log
 backend/data/logs.json
+data/logs.json
+
+# 测试截图
+test_*.png
+nul
