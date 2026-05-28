@@ -4,32 +4,28 @@
  * 当用户创建带截止时间的任务时，自动在日历中创建对应的日历事件，
  * 并设置智能提醒。确保任务和日历之间的数据一致性。
  *
- * 触发时机：任务创建事件（taskCreated）
- * 条件：任务有截止时间（dueDate）
- * 动作：
- *   1. 在截止时间前创建日历事件
- *   2. 设置智能提醒（根据任务优先级调整提醒时间）
+ * 联动规则：
+ *   - 任务创建（有 dueDate）→ 创建日历事件 + 智能提醒
+ *   - 任务完成 → 自动取消关联提醒（将关联的 reminder 标记为 completed）
+ *   - 任务删除 → 自动删除关联提醒
  */
 
 import {
   Workflow,
   Action,
-  Condition,
   TriggerType,
   ActionType,
   WorkflowExecutionContext,
   ActionExecutionResult
 } from '../WorkflowEngine';
 import { eventBus } from '../../EventBus';
+import { UnifiedDataService } from '../../unified/UnifiedDataService';
 
 // ============================================================================
 // 类型定义
 // ============================================================================
 
-/**
- * 任务创建事件的数据结构
- */
-interface TaskCreatedEventData {
+interface TaskEventData {
   id: string;
   title: string;
   description?: string;
@@ -44,109 +40,69 @@ interface TaskCreatedEventData {
   [key: string]: unknown;
 }
 
+/**
+ * 从 triggerData 中提取实际事件数据
+ * WorkflowEngine 传入格式: { trigger: 'event', eventName: string, data: eventData }
+ */
+function extractEventData<T>(context: WorkflowExecutionContext): T | undefined {
+  const triggerData = context.triggerData as { data?: T } | undefined;
+  return triggerData?.data;
+}
+
 // ============================================================================
 // 智能提醒计算
 // ============================================================================
 
-/**
- * 根据任务优先级计算智能提醒时间
- *
- * @param priority - 任务优先级
- * @param estimatedTime - 预估时间（分钟）
- * @returns 提醒时间（截止时间前的分钟数）
- */
-function calculateSmartReminderTime(
-  priority: string,
-  estimatedTime: number | null
-): number {
-  // 基础提醒时间（分钟）
+function calculateSmartReminderTime(priority: string, estimatedTime: number | null): number {
   const baseReminders: Record<string, number> = {
-    urgent: 30,   // 紧急任务：截止前 30 分钟提醒
-    high: 60,     // 高优先级：截止前 1 小时提醒
-    medium: 120,  // 中优先级：截止前 2 小时提醒
-    low: 240      // 低优先级：截止前 4 小时提醒
+    urgent: 30,
+    high: 60,
+    medium: 120,
+    low: 240
   };
 
   let reminderMinutes = baseReminders[priority] ?? 60;
 
-  // 如果任务预估时间较长，提前更多时间提醒
   if (estimatedTime && estimatedTime > 60) {
-    // 预估时间超过 1 小时的任务，提醒时间 = 预估时间的一半
     reminderMinutes = Math.max(reminderMinutes, Math.floor(estimatedTime / 2));
   }
 
   return reminderMinutes;
 }
 
-/**
- * 根据任务优先级获取日历事件颜色
- *
- * @param priority - 任务优先级
- * @returns 颜色十六进制值
- */
 function getTaskColor(priority: string): string {
   const colors: Record<string, string> = {
-    urgent: '#ef4444', // red-500
-    high: '#f97316',   // orange-500
-    medium: '#eab308', // yellow-500
-    low: '#6b7280'     // gray-500
+    urgent: '#ef4444',
+    high: '#f97316',
+    medium: '#eab308',
+    low: '#6b7280'
   };
   return colors[priority] ?? '#6b7280';
 }
 
 // ============================================================================
-// 工作流组件
+// 工作流 1：任务创建 → 创建日历事件
 // ============================================================================
 
-/**
- * 条件：任务有截止时间
- */
-function createTaskHasDueDateCondition(): Condition {
-  return {
-    name: '任务有截止时间',
-    type: 'custom',
-    check: async () => {
-      // 这个条件在动作执行时检查，这里默认返回 true
-      // 实际的条件检查在动作中完成
-      return true;
-    }
-  };
-}
-
-/**
- * 动作 1：验证任务数据并提取截止时间
- */
 function createValidateTaskAction(): Action {
   return {
     id: 'validate_task',
     type: ActionType.ToolCall,
     description: '验证任务数据，检查是否有截止时间',
     execute: async (context: WorkflowExecutionContext): Promise<ActionExecutionResult> => {
-      const triggerData = context.triggerData as { data?: TaskCreatedEventData } | undefined;
-      const taskData = triggerData?.data;
+      const taskData = extractEventData<TaskEventData>(context);
 
       if (!taskData) {
-        return {
-          success: false,
-          error: '未找到任务创建事件数据'
-        };
+        return { success: false, error: '未找到任务创建事件数据' };
       }
 
       if (!taskData.dueDate) {
-        return {
-          success: false,
-          error: `任务 "${taskData.title}" 没有截止时间，无需创建日历事件`
-        };
+        return { success: false, error: `任务 "${taskData.title}" 没有截止时间，无需创建日历事件` };
       }
 
-      // 验证截止时间是否是未来的时间
       const dueDate = new Date(taskData.dueDate);
-      const now = new Date();
-      if (dueDate <= now) {
-        return {
-          success: false,
-          error: `任务 "${taskData.title}" 的截止时间已过 (${taskData.dueDate})`
-        };
+      if (dueDate <= new Date()) {
+        return { success: false, error: `任务 "${taskData.title}" 的截止时间已过` };
       }
 
       return {
@@ -166,9 +122,6 @@ function createValidateTaskAction(): Action {
   };
 }
 
-/**
- * 动作 2：创建日历事件
- */
 function createCalendarEventAction(): Action {
   return {
     id: 'create_calendar_event',
@@ -178,10 +131,7 @@ function createCalendarEventAction(): Action {
     execute: async (context: WorkflowExecutionContext): Promise<ActionExecutionResult> => {
       const validateResult = context.previousResults.get('validate_task');
       if (!validateResult?.success || !validateResult.data) {
-        return {
-          success: false,
-          error: '前置验证动作失败，无法创建日历事件'
-        };
+        return { success: false, error: '前置验证动作失败，无法创建日历事件' };
       }
 
       const taskData = validateResult.data as {
@@ -200,23 +150,12 @@ function createCalendarEventAction(): Action {
         const calendarService = CalendarService.getInstance();
 
         const dueDate = new Date(taskData.dueDate);
+        const endDate = taskData.estimatedTime && taskData.estimatedTime > 0
+          ? new Date(dueDate.getTime() + taskData.estimatedTime * 60 * 1000)
+          : new Date(dueDate.getTime() + 60 * 60 * 1000);
 
-        // 计算日历事件的结束时间
-        let endDate: Date;
-        let allDay = false;
-
-        if (taskData.estimatedTime && taskData.estimatedTime > 0) {
-          // 如果有预估时间，使用预估时间计算结束时间
-          endDate = new Date(dueDate.getTime() + taskData.estimatedTime * 60 * 1000);
-        } else {
-          // 没有预估时间，默认持续 1 小时
-          endDate = new Date(dueDate.getTime() + 60 * 60 * 1000);
-        }
-
-        // 计算智能提醒时间
         const reminderMinutes = calculateSmartReminderTime(taskData.priority, taskData.estimatedTime);
 
-        // 构建日历事件（使用 features/calendar/types.ts 中的 CalendarEvent 类型）
         const calendarEvent = await calendarService.createEvent({
           title: `[任务] ${taskData.title}`,
           description: taskData.description
@@ -244,18 +183,12 @@ function createCalendarEventAction(): Action {
           }
         };
       } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : String(error)
-        };
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
       }
     }
   };
 }
 
-/**
- * 动作 3：发布任务-日历联动通知
- */
 function createLinkNotificationAction(): Action {
   return {
     id: 'link_notification',
@@ -267,47 +200,106 @@ function createLinkNotificationAction(): Action {
       const calendarResult = context.previousResults.get('create_calendar_event');
 
       if (!validateResult?.success || !calendarResult?.success) {
-        return {
-          success: false,
-          error: '前置动作执行失败，无法发送通知'
-        };
+        return { success: false, error: '前置动作执行失败' };
       }
 
       const taskData = validateResult.data as { title: string; priority: string };
       const calendarData = calendarResult.data as { eventId: string; reminderMinutes: number };
 
       const priorityLabel: Record<string, string> = {
-        urgent: '紧急',
-        high: '高',
-        medium: '中',
-        low: '低'
+        urgent: '紧急', high: '高', medium: '中', low: '低'
       };
 
-      const title = '📅 任务日历联动';
-      const content =
-        `任务 "${taskData.title}" 已自动同步到日历。\n\n` +
-        `优先级：${priorityLabel[taskData.priority] ?? taskData.priority}\n` +
-        `智能提醒：截止前 ${calendarData.reminderMinutes} 分钟\n` +
-        `日历事件ID：${calendarData.eventId}`;
-
-      // 发布通知事件
       eventBus.emit('workflow:notification', {
         workflowId: context.workflowId,
         type: 'task_calendar_link',
-        title,
-        content,
-        summary: {
-          taskId: calendarData.eventId,
-          reminderMinutes: calendarData.reminderMinutes,
-          priority: taskData.priority
-        },
+        title: '任务日历联动',
+        content: `任务 "${taskData.title}" 已同步到日历。优先级：${priorityLabel[taskData.priority] ?? taskData.priority}，智能提醒：截止前 ${calendarData.reminderMinutes} 分钟`,
         timestamp: new Date().toISOString()
       });
 
-      return {
-        success: true,
-        data: { type: 'notification_sent', title, content }
-      };
+      return { success: true, data: { type: 'notification_sent' } };
+    }
+  };
+}
+
+// ============================================================================
+// 工作流 2：任务完成 → 取消关联提醒
+// ============================================================================
+
+function createCancelRemindersOnCompleteAction(): Action {
+  return {
+    id: 'cancel_related_reminders',
+    type: ActionType.ToolCall,
+    description: '取消关联到此任务的提醒',
+    execute: async (context: WorkflowExecutionContext): Promise<ActionExecutionResult> => {
+      const taskData = extractEventData<TaskEventData>(context);
+      if (!taskData) {
+        return { success: false, error: '未找到任务数据' };
+      }
+
+      try {
+        const dataService = UnifiedDataService.getInstance();
+        const allTasks = dataService.getTasks();
+        const taskId = taskData.id;
+
+        // 查找关联的提醒（tags 中包含 reminder-task:<taskId> 的任务）
+        const relatedReminders = allTasks.filter(t =>
+          t.tags?.includes(`reminder-task:${taskId}`) && t.status !== 'completed'
+        );
+
+        let cancelledCount = 0;
+        for (const reminder of relatedReminders) {
+          dataService.updateTask(reminder.id, { status: 'completed' as any });
+          cancelledCount++;
+        }
+
+        console.log(`[TaskCalendarLink] 任务完成，取消了 ${cancelledCount} 个关联提醒`);
+        return { success: true, data: { cancelledCount } };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  };
+}
+
+// ============================================================================
+// 工作流 3：任务删除 → 删除关联提醒
+// ============================================================================
+
+function createDeleteRemindersOnTaskDeleteAction(): Action {
+  return {
+    id: 'delete_related_reminders',
+    type: ActionType.ToolCall,
+    description: '删除关联到此任务的提醒',
+    execute: async (context: WorkflowExecutionContext): Promise<ActionExecutionResult> => {
+      // taskDeleted 事件的 data 是 { id: string }
+      const eventData = extractEventData<{ id: string }>(context);
+      if (!eventData?.id) {
+        return { success: false, error: '未找到任务删除事件数据' };
+      }
+
+      try {
+        const dataService = UnifiedDataService.getInstance();
+        const allTasks = dataService.getTasks();
+        const taskId = eventData.id;
+
+        // 查找关联的提醒
+        const relatedReminders = allTasks.filter(t =>
+          t.tags?.includes(`reminder-task:${taskId}`)
+        );
+
+        let deletedCount = 0;
+        for (const reminder of relatedReminders) {
+          dataService.deleteTask(reminder.id);
+          deletedCount++;
+        }
+
+        console.log(`[TaskCalendarLink] 任务删除，清理了 ${deletedCount} 个关联提醒`);
+        return { success: true, data: { deletedCount } };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
     }
   };
 }
@@ -317,31 +309,74 @@ function createLinkNotificationAction(): Action {
 // ============================================================================
 
 /**
- * 创建任务日历联动工作流实例
- *
- * @returns 任务日历联动工作流定义
+ * 创建任务日历联动工作流（任务创建 → 日历事件）
  */
 export function createTaskCalendarLinkWorkflow(): Workflow {
   return {
     id: 'task-calendar-link',
     name: '任务日历联动',
-    description:
-      '当创建带截止时间的任务时，自动在日历中创建对应事件并设置智能提醒',
+    description: '当创建带截止时间的任务时，自动在日历中创建对应事件并设置智能提醒',
     trigger: {
       type: TriggerType.Event,
       eventName: 'taskCreated',
       filter: (eventData: unknown) => {
-        // 只处理有截止时间的任务创建事件
-        const data = eventData as TaskCreatedEventData | undefined;
+        const data = eventData as TaskEventData | undefined;
         return !!(data && data.dueDate);
       }
     },
-    conditions: [createTaskHasDueDateCondition()],
+    conditions: [],
     actions: [
       createValidateTaskAction(),
       createCalendarEventAction(),
       createLinkNotificationAction()
     ],
+    enabled: true,
+    createdAt: new Date(),
+    executionCount: 0,
+    failureCount: 0
+  };
+}
+
+/**
+ * 创建任务完成联动工作流（任务完成 → 取消关联提醒）
+ */
+export function createTaskCompleteCleanupWorkflow(): Workflow {
+  return {
+    id: 'task-complete-cleanup',
+    name: '任务完成清理',
+    description: '当任务完成时，自动取消关联的提醒',
+    trigger: {
+      type: TriggerType.Event,
+      eventName: 'taskUpdated',
+      filter: (eventData: unknown) => {
+        const data = eventData as TaskEventData | undefined;
+        return !!(data && data.status === 'completed');
+      }
+    },
+    conditions: [],
+    actions: [createCancelRemindersOnCompleteAction()],
+    enabled: true,
+    createdAt: new Date(),
+    executionCount: 0,
+    failureCount: 0
+  };
+}
+
+/**
+ * 创建任务删除联动工作流（任务删除 → 删除关联提醒）
+ */
+export function createTaskDeleteCleanupWorkflow(): Workflow {
+  return {
+    id: 'task-delete-cleanup',
+    name: '任务删除清理',
+    description: '当任务删除时，自动删除关联的提醒',
+    trigger: {
+      type: TriggerType.Event,
+      eventName: 'taskDeleted',
+      filter: () => true
+    },
+    conditions: [],
+    actions: [createDeleteRemindersOnTaskDeleteAction()],
     enabled: true,
     createdAt: new Date(),
     executionCount: 0,

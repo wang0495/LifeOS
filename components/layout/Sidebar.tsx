@@ -152,16 +152,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false, onToggle }) => {
         { id: 'fitness-center', label: '健身中心', icon: '💪', path: '/fitness-center' },
       ]
     },
-    {
-      id: 'education-management',
-      label: '教育管理',
-      icon: '🎓',
-      isCollapsible: true,
-      defaultCollapsed: true,
-      items: [
-        { id: 'unified-course-management', label: '统一课程管理', icon: '🎓', path: '/unified-course-management' },
-      ]
-    },
+
     {
       id: 'work-management',
       label: '工作管理',

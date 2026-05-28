@@ -1,14 +1,9 @@
 import { BaseDataItem } from './types';
-import { 
-  Task as LegacyTask, 
-  CalendarEvent as LegacyCalendarEvent, 
-  PomodoroSession as LegacyPomodoroSession, 
-  PomodoroSettings as LegacyPomodoroSettings, 
-  Course as LegacyCourse, 
-  CourseAttendance as LegacyCourseAttendance, 
-  ExtraCourseHour as LegacyExtraCourseHour, 
-  TeachingPlan as LegacyTeachingPlan, 
-  ClassProgress as LegacyClassProgress 
+import {
+  Task as LegacyTask,
+  CalendarEvent as LegacyCalendarEvent,
+  PomodoroSession as LegacyPomodoroSession,
+  PomodoroSettings as LegacyPomodoroSettings
 } from '../unified/UnifiedDataModel';
 
 // 扩展现有模型以符合新的BaseDataItem接口
@@ -99,44 +94,6 @@ export interface PomodoroSettings extends BaseDataItem {
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   soundVolume: number;
-}
-
-export interface Course extends BaseDataItem {
-  name: string;
-  totalHours: number;
-  usedHours: number;
-  remainingHours: number;
-  status: 'not-started' | 'in-progress' | 'completed';
-  price: number;
-  externalLink: string;
-  teachingPlanId?: string;
-  classProgressIds: string[];
-}
-
-export interface CourseAttendance extends BaseDataItem {
-  courseId: string;
-  date: number;
-  attendance: 'present' | 'absent' | 'late';
-  hoursUsed: number;
-  notes: string;
-}
-
-export interface ExtraCourseHour extends BaseDataItem {
-  courseId: string;
-  date: number;
-  hours: number;
-  notes: string;
-}
-
-export interface TeachingPlan extends BaseDataItem {
-  course: string;
-  courseId?: string;
-}
-
-export interface ClassProgress extends BaseDataItem {
-  classId: string;
-  progress: string;
-  lastUpdated: number;
 }
 
 export interface AIMessage extends BaseDataItem {

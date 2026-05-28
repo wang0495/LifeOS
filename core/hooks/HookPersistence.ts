@@ -13,6 +13,7 @@
 
 import { HookEngine } from './HookEngine';
 import { HooksConfig, HookDefinition } from './types';
+import { getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem } from '../../services/storageService';
 
 /** LocalStorage 存储键名 */
 const HOOKS_CONFIG_KEY = 'sop:hooks:config';
@@ -51,7 +52,7 @@ export class HookPersistence {
     try {
       // 检查是否在浏览器环境
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(HOOKS_CONFIG_KEY, JSON.stringify(config));
+        setLocalStorageItem(HOOKS_CONFIG_KEY, config);
       }
     } catch (error) {
       console.error('[HookPersistence] 保存 Hook 配置失败:', error);
@@ -74,9 +75,8 @@ export class HookPersistence {
     try {
       // 检查是否在浏览器环境
       if (typeof localStorage !== 'undefined') {
-        const stored = localStorage.getItem(HOOKS_CONFIG_KEY);
-        if (stored) {
-          const config = JSON.parse(stored) as HooksConfig;
+        const config = getLocalStorageItem<HooksConfig | null>(HOOKS_CONFIG_KEY, null);
+        if (config) {
           const engine = HookEngine.getInstance();
           engine.importConfig(config);
         }
@@ -176,7 +176,7 @@ export class HookPersistence {
     try {
       // 检查是否在浏览器环境
       if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(HOOKS_CONFIG_KEY);
+        removeLocalStorageItem(HOOKS_CONFIG_KEY);
       }
 
       // 清除 HookEngine 中的所有 Hook

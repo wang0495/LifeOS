@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { Tool } from '../Tool';
 import { ToolCategory } from '../Tool';
 import type { LingxiContextValue } from '../personality/LingxiContext';
+import { UnifiedDataService } from '../../unified/UnifiedDataService';
 
 // ─── 引擎访问 ──────────────────────────────────────────
 
@@ -136,7 +137,48 @@ export const recallMemoriesTool: Tool = {
   category: ToolCategory.Knowledge,
   security: { isReadOnly: true, isDestructive: false, isConcurrencySafe: true },
   execute: async ({ query, limit }) => {
-    // 优先使用向量语义搜索
+    const allResults: string[] = [];
+
+    // 1. 向量语义搜索灵犀对话记忆
+    try {
+      const mm = (globalThis as any).__sopMemoryManager;
+      if (mm) {
+        const provider = mm.getProvider('lingxi');
+        if (provider) {
+          console.log('[recall_memories] lingxi provider entries:', provider.entries?.size);
+          if (typeof provider.recallAsync === 'function') {
+            const memories = await provider.recallAsync(query, undefined, limit);
+            console.log('[recall_memories] recallAsync:', memories?.length, 'memories');
+            if (memories && memories.length > 0) {
+              const lines = memories.map(m => `(ID:${m.id}) [${m.layer}] (${(m.relevanceScore * 100).toFixed(0)}%) ${m.content}`);
+              allResults.push(...lines);
+              // 标记记忆被使用（延迟确认 recallCount）
+              if (typeof provider.markUsed === 'function') {
+                provider.markUsed(memories.map((m: any) => m.id));
+              }
+            }
+          }
+          // fallback 同步 recall
+          if (allResults.length === 0 && typeof provider.recall === 'function') {
+            const syncResult = provider.recall(query, undefined, limit);
+            console.log('[recall_memories] sync recall:', syncResult?.length, 'memories');
+            if (syncResult && syncResult.length > 0) {
+              const lines = syncResult.map((m: any) => `(ID:${m.id}) [${m.layer}] (${(m.relevanceScore * 100).toFixed(0)}%) ${m.content}`);
+              allResults.push(...lines);
+              if (typeof provider.markUsed === 'function') {
+                provider.markUsed(syncResult.map((m: any) => m.id));
+              }
+            }
+          }
+        } else {
+          console.warn('[recall_memories] lingxi provider 未找到');
+        }
+      } else {
+        console.warn('[recall_memories] __sopMemoryManager 不存在');
+      }
+    } catch (e) { console.error('[recall_memories] step 1 error:', e); }
+
+    // 2. 向量语义搜索（日记/知识库）
     const index = ctx().memoryIndex;
     if (index.getSize() > 0) {
       try {
@@ -148,41 +190,109 @@ export const recallMemoriesTool: Tool = {
             const label = meta?.date ? ` ${meta.date}` : meta?.title ? ` ${meta.title}` : '';
             return `[${type}${label}] (${(r.score * 100).toFixed(0)}%相似) ${(r.text || '').substring(0, 100)}`;
           });
-          return { success: true, data: `找到 ${lines.length} 条相关记忆：\n${lines.join('\n')}` };
+          allResults.push(...lines);
         }
-      } catch { /* fallback to string match */ }
+      } catch { /* fallback */ }
     }
 
-    // fallback: 纯字符串匹配
-    const results: string[] = [];
-    try {
-      const raw = localStorage.getItem('sop-unified-data');
-      if (raw) {
-        const data = JSON.parse(raw);
+    // 3. fallback: 纯字符串匹配日记/知识库
+    if (allResults.length === 0) {
+      try {
+        const data = UnifiedDataService.getInstance().getData() as any;
         const diaries = data?.diaryEntries || [];
         for (const d of diaries) {
-          if (results.length >= limit) break;
+          if (allResults.length >= limit) break;
           if ((d.content && d.content.includes(query)) ||
               (d.tags && d.tags.some((t: string) => t.includes(query)))) {
-            results.push(`[日记 ${d.date || ''}] ${(d.content || '').substring(0, 100)}`);
+            allResults.push(`[日记 ${d.date || ''}] ${(d.content || '').substring(0, 100)}`);
           }
         }
         const entries = data?.knowledgeEntries || [];
         for (const e of entries) {
-          if (results.length >= limit) break;
+          if (allResults.length >= limit) break;
           if ((e.title && e.title.includes(query)) ||
               (e.content && e.content.includes(query))) {
             const tag = e.isArchived ? '已归档' : '知识';
-            results.push(`[${tag} ${e.title || ''}] ${(e.content || '').substring(0, 100)}`);
+            allResults.push(`[${tag} ${e.title || ''}] ${(e.content || '').substring(0, 100)}`);
           }
         }
-      }
-    } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    }
 
-    if (results.length === 0) {
+    if (allResults.length === 0) {
       return { success: true, data: `没有找到与"${query}"相关的记忆` };
     }
-    return { success: true, data: `找到 ${results.length} 条相关记忆：\n${results.join('\n')}` };
+    return { success: true, data: `找到 ${allResults.length} 条相关记忆：\n${allResults.join('\n')}` };
+  },
+};
+
+// ─── 记忆修改工具 ──────────────────────────────────────
+
+function getLingxiProvider(): any | null {
+  try {
+    const mm = (globalThis as any).__sopMemoryManager;
+    if (!mm) return null;
+    return mm.getProvider('lingxi') ?? null;
+  } catch { /* ignore */ }
+  return null;
+}
+
+export const updateMemoryTool: Tool = {
+  name: 'update_memory',
+  description: '修改灵犀记忆系统中某条记忆的内容、重要性、标签或固定状态',
+  inputSchema: z.object({
+    id: z.string().describe('记忆 ID'),
+    content: z.string().optional().describe('新的记忆内容'),
+    importance: z.number().min(1).max(10).optional().describe('新的重要性 1-10'),
+    tags: z.array(z.string()).optional().describe('新的标签列表'),
+    pinned: z.boolean().optional().describe('是否设为永久记忆（永不过期）'),
+  }),
+  category: ToolCategory.Knowledge,
+  security: { isReadOnly: false, isDestructive: false, isConcurrencySafe: true },
+  execute: async ({ id, content, importance, tags, pinned }) => {
+    const provider = getLingxiProvider();
+    if (!provider) return { success: false, error: '记忆系统未就绪' };
+    const ok = provider.update(id, { content, importance, tags, pinned });
+    return ok
+      ? { success: true, data: `记忆 ${id} 已更新${pinned ? '（已固定）' : ''}` }
+      : { success: false, error: `未找到记忆 ${id}，请先用 recall_memories 搜索获取正确的记忆 ID` };
+  },
+};
+
+export const pinMemoryTool: Tool = {
+  name: 'pin_memory',
+  description: '固定或取消固定一条记忆。固定的记忆永不过期，不会被自动清理。用于记住用户认为特别重要的事情。',
+  inputSchema: z.object({
+    id: z.string().describe('要固定/取消固定的记忆 ID'),
+    pinned: z.boolean().describe('true=固定（永不过期），false=取消固定'),
+  }),
+  category: ToolCategory.Knowledge,
+  security: { isReadOnly: false, isDestructive: false, isConcurrencySafe: true },
+  execute: async ({ id, pinned }) => {
+    const provider = getLingxiProvider();
+    if (!provider) return { success: false, error: '记忆系统未就绪' };
+    const ok = provider.update(id, { pinned });
+    return ok
+      ? { success: true, data: pinned ? `记忆 ${id} 已固定，将永不过期` : `记忆 ${id} 已取消固定` }
+      : { success: false, error: `未找到记忆 ${id}，请先用 recall_memories 搜索获取正确的记忆 ID` };
+  },
+};
+
+export const deleteMemoryTool: Tool = {
+  name: 'delete_memory',
+  description: '删除灵犀记忆系统中的某条记忆',
+  inputSchema: z.object({
+    id: z.string().describe('要删除的记忆 ID'),
+  }),
+  category: ToolCategory.Knowledge,
+  security: { isReadOnly: false, isDestructive: true, isConcurrencySafe: true },
+  execute: async ({ id }) => {
+    const provider = getLingxiProvider();
+    if (!provider) return { success: false, error: '记忆系统未就绪' };
+    const ok = provider.delete(id);
+    return ok
+      ? { success: true, data: `记忆 ${id} 已删除` }
+      : { success: false, error: `未找到记忆 ${id}，请先用 recall_memories 搜索获取正确的记忆 ID` };
   },
 };
 
@@ -299,6 +409,9 @@ export const LINGXI_TOOLS: Tool[] = [
   getBehaviorContextTool,
   getLingxiStatusTool,
   recallMemoriesTool,
+  updateMemoryTool,
+  deleteMemoryTool,
+  pinMemoryTool,
   getTimelineTool,
   publishTimelinePostTool,
   getPatternsTool,

@@ -474,18 +474,54 @@ export class UserDataStorage {
     data: Record<string, any>;
     deletedKeys: string[];
   }> {
-    console.log(`📝 [增量同步] 开始处理用户 ${userId} 的增量同步请求，since: ${since}`);
-    
-    // 直接返回完整数据，不再只返回自since时间戳以来更新的数据
-    // 这样可以确保客户端始终获取到完整的数据
-    const allData = await this.getAllData(userId);
-    
-    console.log(`📝 [增量同步] 完成处理，返回完整数据，共 ${Object.keys(allData).length} 个键`);
-    
-    return {
-      data: allData,
-      deletedKeys: [] // 不再返回自since时间戳以来删除的键
-    };
+    if (isUsingAceBase()) {
+      const aceDb = getAceBaseInstance()!;
+      const queryResult = await aceDb.ref('user_data').query()
+        .filter('userId', '==', userId)
+        .filter('updatedAt', '>', since)
+        .get();
+
+      const data: Record<string, any> = {};
+      const deletedKeys: string[] = [];
+
+      for (const snap of queryResult) {
+        const record = snap.val();
+        if (record.deleted) {
+          deletedKeys.push(record.key);
+        } else {
+          try {
+            data[record.key] = JSON.parse(record.value);
+          } catch {
+            data[record.key] = record.value;
+          }
+        }
+      }
+
+      return { data, deletedKeys };
+    } else {
+      const db = await getDatabase();
+      const lowDb = db as any;
+      const changed = lowDb.data.user_data.filter(
+        (item: any) => item.userId === userId && item.updatedAt > since
+      );
+
+      const data: Record<string, any> = {};
+      const deletedKeys: string[] = [];
+
+      for (const record of changed) {
+        if (record.deleted) {
+          deletedKeys.push(record.key);
+        } else {
+          try {
+            data[record.key] = JSON.parse(record.value);
+          } catch {
+            data[record.key] = record.value;
+          }
+        }
+      }
+
+      return { data, deletedKeys };
+    }
   }
   
   // 验证数据一致性

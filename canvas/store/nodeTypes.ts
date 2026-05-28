@@ -16,7 +16,6 @@ export type NodeId =
   | 'lifemap'
   | 'futureletter'
   | 'learning'
-  | 'course'
   | 'happy'
   | 'recipe'
   | 'inbox'
@@ -221,18 +220,6 @@ export const NODE_DEFINITIONS: Record<NodeId, NodeDefinition> = {
     expandedHeight: 400,
     ring: 3,
     angle: 300,
-  },
-  course: {
-    id: 'course',
-    label: '课程管理',
-    icon: '🏫',
-    color: colors.nodeCourse,
-    collapsedWidth: 200,
-    collapsedHeight: 140,
-    expandedWidth: 600,
-    expandedHeight: 450,
-    ring: 3,
-    angle: 340,
   },
   happy: {
     id: 'happy',

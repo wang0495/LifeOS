@@ -16,6 +16,7 @@
 
 import { Skill, SkillContext } from './types';
 import { SkillAttachment, AttachmentFormat } from './SkillAttachment';
+import { getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem } from '../../services/storageService';
 
 /**
  * 技能调用记录
@@ -348,7 +349,7 @@ export class SkillPersistence {
     try {
       if (typeof localStorage !== 'undefined') {
         const data = this.serializeInvocations();
-        localStorage.setItem(SkillPersistence.STORAGE_KEY, JSON.stringify(data));
+        setLocalStorageItem(SkillPersistence.STORAGE_KEY, data);
       }
     } catch (error) {
       console.error('[SkillPersistence] 保存到 LocalStorage 失败:', error);
@@ -361,9 +362,8 @@ export class SkillPersistence {
   private loadFromStorage(): void {
     try {
       if (typeof localStorage !== 'undefined') {
-        const stored = localStorage.getItem(SkillPersistence.STORAGE_KEY);
-        if (stored) {
-          const data = JSON.parse(stored);
+        const data = getLocalStorageItem<Record<string, SkillInvocation[]> | null>(SkillPersistence.STORAGE_KEY, null);
+        if (data) {
           this.deserializeInvocations(data);
         }
       }
@@ -418,7 +418,7 @@ export class SkillPersistence {
     this.invocations.clear();
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(SkillPersistence.STORAGE_KEY);
+        removeLocalStorageItem(SkillPersistence.STORAGE_KEY);
       }
     } catch (error) {
       console.error('[SkillPersistence] 清除持久化数据失败:', error);

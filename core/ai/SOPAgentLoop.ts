@@ -50,6 +50,7 @@ const TASK_REMINDER_CONFIG = {
 function generateTaskReminder(context: TaskContext): string {
   const tasks = taskStore.listTasks(context);
   const taskItems = tasks
+    .filter(t => t.status !== 'completed' && t.status !== 'cancelled')
     .map(t => `#${t.id}. [${t.status}] ${t.subject}`)
     .join('\n');
 
@@ -181,7 +182,9 @@ export interface ContextWindow {
   /** 触发压缩的阈值（Token 数） */
   threshold: number;
   /** 压缩策略 */
-  compressStrategy: 'truncate' | 'summarize' | 'keep_recent';
+  compressStrategy: 'truncate' | 'summarize' | 'keep_recent' | 'archive_to_memory';
+  /** 记忆管理器（archive_to_memory 策略需要） */
+  memoryManager?: any;
 }
 
 /**
@@ -258,10 +261,10 @@ export interface AgentLoopConfig {
   maxTokens?: number;
   /** 最大 API 调用次数（默认 25） */
   maxApiCalls?: number;
-  /** 上下文压缩阈值（默认 100000） */
+  /** 上下文压缩阈值（默认 8000） */
   compressionThreshold?: number;
   /** 压缩策略 */
-  compressionStrategy?: 'truncate' | 'summarize' | 'keep_recent';
+  compressionStrategy?: 'truncate' | 'summarize' | 'keep_recent' | 'archive_to_memory';
   /** 取消控制器 */
   abortController?: AbortController;
   /** 详细日志模式 */
@@ -452,9 +455,37 @@ function triggerModelFallbackHook(
  * @param text - 要估算的文本
  * @returns 估算的 Token 数量
  */
+/**
+ * 估算文本的 Token 数量
+ *
+ * CJK 字符（中日韩）每个约 1.5-2 token，ASCII 约 0.75 token。
+ * 使用混合估算：CJK 字符 × 2 + 其他字符 × 0.5
+ *
+ * @param text - 输入文本
+ * @returns 估算的 Token 数量
+ */
 function estimateTokens(text: string): number {
   if (!text) return 0;
-  return Math.ceil(text.length * 0.75);
+  let tokens = 0;
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.charCodeAt(i);
+    // CJK Unified Ideographs + CJK Extension A/B + Hiragana + Katakana + Hangul
+    if (
+      (cp >= 0x4E00 && cp <= 0x9FFF) ||
+      (cp >= 0x3400 && cp <= 0x4DBF) ||
+      (cp >= 0x3040 && cp <= 0x309F) ||
+      (cp >= 0x30A0 && cp <= 0x30FF) ||
+      (cp >= 0xAC00 && cp <= 0xD7AF) ||
+      (cp >= 0xFF00 && cp <= 0xFFEF)
+    ) {
+      tokens += 2;
+    } else if (cp < 128) {
+      tokens += 0.5;
+    } else {
+      tokens += 1;
+    }
+  }
+  return Math.ceil(tokens);
 }
 
 /**
@@ -491,11 +522,23 @@ function generateToolCallId(): string {
  * @returns 解析后的工具调用数组
  */
 function parseToolCalls(toolCalls: any[]): ParsedToolCall[] {
-  return toolCalls.map((tc) => ({
-    id: tc.id,
-    name: tc.name,
-    input: typeof tc.input === 'string' ? JSON.parse(tc.input) : tc.input || {},
-  }));
+  return toolCalls.map((tc) => {
+    let parsedInput: Record<string, unknown> = {};
+    if (typeof tc.input === 'string') {
+      try {
+        parsedInput = JSON.parse(tc.input);
+      } catch {
+        console.warn(`[SOPAgent] 工具调用参数 JSON 解析失败，使用空对象: ${tc.input?.substring(0, 100)}`);
+      }
+    } else if (tc.input && typeof tc.input === 'object') {
+      parsedInput = tc.input;
+    }
+    return {
+      id: tc.id || generateToolCallId(),
+      name: tc.name,
+      input: parsedInput,
+    };
+  });
 }
 
 /**
@@ -530,7 +573,7 @@ function buildSystemPrompt(
 
   // 添加工具列表
   if (availableTools.length > 0) {
-    prompt += '\n\n## 可用工具\n\n';
+    prompt += '\n\n## 可用工具（用户要求操作数据时，必须调用工具，禁止仅回复文字）\n\n';
     for (const tool of availableTools) {
       prompt += `### ${tool.name}\n`;
       prompt += `${tool.description}\n\n`;
@@ -551,6 +594,10 @@ function buildSystemPrompt(
 function convertToApiMessages(messages: Message[]): Array<Record<string, any>> {
   const result: Array<Record<string, any>> = [];
   for (const msg of messages) {
+    // 跳过已有的 system 消息 —— agentLoop 会单独 prepend system prompt
+    // 避免 API 收到两条重复的 system message
+    if (msg.role === 'system') continue;
+
     if (msg.role === 'tool_use') {
       const toolCall = {
         id: msg.tool_call_id || `tc_${Date.now()}`,
@@ -581,6 +628,39 @@ function convertToApiMessages(messages: Message[]): Array<Record<string, any>> {
       result.push({ role: msg.role, content: msg.content });
     }
   }
+
+  // 清理不完整的 tool_calls（历史消息中间可能有 tool_calls 但没有对应的 tool 响应）
+  // DeepSeek 要求：每个 assistant(tool_calls) 的每个 tool_call_id 都必须有对应的 tool 响应
+  const toolResponseIds = new Set<string>();
+  for (const msg of result) {
+    if (msg.role === 'tool' && msg.tool_call_id) {
+      toolResponseIds.add(msg.tool_call_id);
+    }
+  }
+  for (const msg of result) {
+    if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+      const hasMissingResponse = msg.tool_calls.some(tc => !toolResponseIds.has(tc.id));
+      if (hasMissingResponse) {
+        // 有缺失的 tool 响应，移除所有 tool_calls，保留文本内容
+        delete msg.tool_calls;
+        if (!msg.content) msg.content = '';
+      }
+    }
+  }
+
+  // 移除孤儿 tool 消息（其 tool_call_id 不在任何 assistant(tool_calls) 中）
+  const remainingCallIds = new Set<string>();
+  for (const msg of result) {
+    if (msg.role === 'assistant' && Array.isArray(msg.tool_calls)) {
+      for (const tc of msg.tool_calls) remainingCallIds.add(tc.id);
+    }
+  }
+  for (let i = result.length - 1; i >= 0; i--) {
+    if (result[i].role === 'tool' && result[i].tool_call_id && !remainingCallIds.has(result[i].tool_call_id)) {
+      result.splice(i, 1);
+    }
+  }
+
   return result;
 }
 
@@ -655,9 +735,26 @@ export async function* agentLoop(
 
     // 2. 检查预算
     if (state.turnCount >= state.budget.maxTurns) {
+      // 尝试从最近的 assistant 消息中提取有意义的文本
+      let maxTurnMessage = `已达到最大工具调用轮次限制（${state.budget.maxTurns} 轮）`;
+      const lastAssistantMsg = [...state.messages].reverse().find(m => m.role === 'assistant' && m.content);
+      if (lastAssistantMsg?.content) {
+        maxTurnMessage = lastAssistantMsg.content;
+      } else if (state.toolResults.size > 0) {
+        // 所有工具都执行了但没有文字回复，拼接工具结果摘要
+        const summaries: string[] = [];
+        state.toolResults.forEach((r) => {
+          if (r.success) {
+            summaries.push(`${r.toolName}: 执行成功`);
+          } else {
+            summaries.push(`${r.toolName}: ${r.error || '执行失败'}`);
+          }
+        });
+        maxTurnMessage = `操作完成。工具执行结果：\n${summaries.join('\n')}`;
+      }
       return {
         reason: 'max_turns',
-        finalMessage: `已达到最大工具调用轮次限制（${state.budget.maxTurns} 轮）`,
+        finalMessage: maxTurnMessage,
         usage: {
           totalTurns: state.turnCount,
           apiCalls: state.budget.currentApiCalls,
@@ -737,12 +834,26 @@ export async function* agentLoop(
       config.contextWindowSize,
     );
 
-    const fullSystemPrompt = buildSystemPrompt(config.systemPrompt || '', availableTools, skillListing);
+    const fullSystemPrompt = config.systemPrompt.includes('<identity>')
+      ? config.systemPrompt  // PromptBuilder 已构建完整 prompt
+      : buildSystemPrompt(config.systemPrompt || '', availableTools, skillListing);  // 降级：追加工具列表
 
     const apiMessages = [
       { role: 'system', content: fullSystemPrompt },
       ...convertToApiMessages(state.messages),
     ];
+
+    // DEBUG: 检查 tool_calls 完整性
+    for (let i = 0; i < apiMessages.length; i++) {
+      const msg = apiMessages[i];
+      if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+        const ids = msg.tool_calls.map((tc: any) => tc.id);
+        const nextMsg = apiMessages[i + 1];
+        if (!nextMsg || nextMsg.role !== 'tool') {
+          console.error(`[DEBUG] assistant(tool_calls) at index ${i} has NO tool response following it! IDs:`, ids);
+        }
+      }
+    }
 
     // ========== 任务提醒检查 ==========
     // 当 AI 长时间未使用任务工具时，注入提醒消息
@@ -928,6 +1039,18 @@ export async function* agentLoop(
           state.turnsSinceLastTaskReminder++;
         }
 
+        // ========== 工具结果后注入提醒 ==========
+        // 在工具结果之后注入一条 user 消息，强化 AI 在后续对话中继续使用工具的纪律。
+        // 这是解决"多轮对话中 AI 忽略工具调用"的关键措施。
+        const toolNames = toolCalls.map(tc => tc.name);
+        state.messages.push({
+          role: 'user',
+          content: `<system-reminder>工具 ${toolNames.join(', ')} 已执行完毕。` +
+            `请根据执行结果回复用户。如果用户后续请求涉及数据操作（创建/修改/查询任务、日记、习惯、财务等），` +
+            `必须继续调用对应工具，禁止仅回复文字。现在请回复用户。</system-reminder>`,
+          timestamp: Date.now(),
+        });
+
         // 继续下一轮
         state.transition = ContinueReason.next_turn;
         continue;
@@ -986,15 +1109,8 @@ export async function* agentLoop(
           continue;
 
         case RetryAction.RetryWithBackoff: {
-          // 退避后重试
-          const delay = RetryStrategy.calculateBackoffWithJitter(state.retryCount - 1);
-          console.log(`[SOPAgent] 退避 ${delay}ms 后重试`);
-          yield {
-            type: 'error',
-            message: `退避 ${delay}ms 后重试`,
-            recoverable: true,
-          };
-          await sleep(delay);
+          // 立即重试（不退避，避免无意义的等待）
+          console.log('[SOPAgent] 立即重试');
           state.transition = ContinueReason.error_recovery;
           continue;
         }
@@ -1075,10 +1191,12 @@ export async function* agentLoop(
 /**
  * 应用上下文压缩
  *
- * 支持的策略：
- * - truncate: 截断最早的消息
- * - summarize: 摘要压缩（保留系统提示和最近消息）
- * - keep_recent: 保留最近的 N 条消息
+ * 策略：
+ * - archive_to_memory: 将旧消息归档到记忆系统，保留 system + 摘要占位 + 最近消息
+ *   （压缩丢弃的内容不是丢失，而是进入记忆系统的 observation 层）
+ * - truncate: 保留最近 50% 的消息
+ * - summarize: 截断到100字拼接（降级策略，不推荐）
+ * - keep_recent: 保留最近的 15 条消息
  *
  * @param state - Agent 状态
  * @returns 释放的 Token 数量
@@ -1087,29 +1205,89 @@ function applyCompression(state: AgentState): number {
   const oldTokens = calculateTotalTokens(state.messages);
 
   switch (state.contextWindow.compressStrategy) {
+    case 'archive_to_memory': {
+      // 分离 system 消息、早期消息和最近消息
+      const systemMessages = state.messages.filter((m) => m.role === 'system');
+      const nonSystem = state.messages.filter((m) => m.role !== 'system');
+      const recentCount = 10;
+      const recentMessages = nonSystem.slice(-recentCount);
+      const oldMessages = nonSystem.slice(0, -recentCount);
+
+      if (oldMessages.length > 0) {
+        // 1. 将旧消息归档到记忆系统
+        const mm = state.contextWindow.memoryManager;
+        if (mm) {
+          for (let i = 0; i < oldMessages.length; i++) {
+            const m = oldMessages[i];
+            if (m.role === 'user' || m.role === 'assistant') {
+              try {
+                mm.syncAll(m.content, '', 'archive');
+              } catch (e) {
+                console.warn('[applyCompression] 归档到记忆系统失败:', e);
+              }
+            }
+          }
+          console.log(`[applyCompression] 已归档 ${oldMessages.length} 条旧消息到记忆系统`);
+        }
+
+        // 2. 生成摘要占位（后续由 LLM 异步摘要覆盖，此处先用简短占位）
+        const summaryContent = `[对话摘要] 之前的 ${oldMessages.length} 条对话已归档到记忆系统。灵犀可以通过记忆系统回忆这些内容。`;
+
+        state.messages = [
+          ...systemMessages,
+          { role: 'user' as const, content: summaryContent, timestamp: Date.now() },
+          { role: 'assistant' as const, content: '[已了解之前的对话内容，需要时可以回忆]', timestamp: Date.now() },
+          ...recentMessages,
+        ];
+      } else {
+        state.messages = [...systemMessages, ...recentMessages];
+      }
+      break;
+    }
+
     case 'truncate': {
-      // 保留最近 50% 的消息
       const keepCount = Math.max(2, Math.floor(state.messages.length * 0.5));
       state.messages = state.messages.slice(-keepCount);
       break;
     }
 
     case 'summarize': {
-      // 保留系统提示和最近的 10 条消息
+      // 分离 system 消息、早期消息和最近消息
       const systemMessages = state.messages.filter((m) => m.role === 'system');
-      const recentMessages = state.messages.filter((m) => m.role !== 'system').slice(-10);
-      state.messages = [...systemMessages, ...recentMessages];
+      const nonSystem = state.messages.filter((m) => m.role !== 'system');
+      const recentCount = 10;
+      const recentMessages = nonSystem.slice(-recentCount);
+      const oldMessages = nonSystem.slice(0, -recentCount);
+
+      if (oldMessages.length > 0) {
+        // 将早期对话压缩为一条摘要消息
+        const summaryParts: string[] = [];
+        for (const m of oldMessages) {
+          if (m.role === 'user' || m.role === 'assistant') {
+            const preview = m.content.length > 100 ? m.content.substring(0, 100) + '...' : m.content;
+            summaryParts.push(`[${m.role}]: ${preview}`);
+          }
+        }
+        const summaryContent = `[对话摘要] 以下是之前对话的关键内容摘要（共 ${oldMessages.length} 条消息被压缩）：\n${summaryParts.join('\n')}`;
+
+        state.messages = [
+          ...systemMessages,
+          { role: 'user' as const, content: summaryContent, timestamp: Date.now() },
+          { role: 'assistant' as const, content: '[已了解之前的对话内容]', timestamp: Date.now() },
+          ...recentMessages,
+        ];
+      } else {
+        state.messages = [...systemMessages, ...recentMessages];
+      }
       break;
     }
 
     case 'keep_recent': {
-      // 保留最近的 15 条消息
       state.messages = state.messages.slice(-15);
       break;
     }
 
     default: {
-      // 默认策略：保留最近 10 条消息
       state.messages = state.messages.slice(-10);
     }
   }
@@ -1170,6 +1348,9 @@ export class SOPAgentEngine {
   /** 灵犀引擎处理器（可选，由外部注入） */
   private lingxiHandler: { handleUserMessage: (msg: string) => void; getBehaviorPrompt: () => string } | null = null;
 
+  /** 记忆管理器（可选，由外部注入） */
+  private memoryManager: any | null = null; // MemoryManager 实例
+
   /**
    * 构造函数
    *
@@ -1191,8 +1372,8 @@ export class SOPAgentEngine {
 
     this.contextWindow = {
       currentTokens: 0,
-      threshold: config.compressionThreshold ?? 100000,
-      compressStrategy: config.compressionStrategy ?? 'summarize',
+      threshold: config.compressionThreshold ?? 8000,
+      compressStrategy: config.compressionStrategy ?? 'archive_to_memory',
     };
 
     // 初始化系统提示消息
@@ -1213,6 +1394,47 @@ export class SOPAgentEngine {
    */
   setLingxiHandler(handler: { handleUserMessage: (msg: string) => void; getBehaviorPrompt: () => string }): void {
     this.lingxiHandler = handler;
+  }
+
+  /**
+   * 注入记忆管理器
+   *
+   * 由外部（如 InfiniteCanvas）在创建引擎后调用，
+   * 将 MemoryManager 注入，用于对话前预取记忆、对话后同步记忆。
+   */
+  setMemoryManager(manager: any): void {
+    this.memoryManager = manager;
+    this.contextWindow.memoryManager = manager;
+    console.log('[SOPAgentEngine] MemoryManager 已注入');
+  }
+
+  /**
+   * 获取记忆管理器（供外部使用）
+   */
+  getMemoryManager(): any {
+    return this.memoryManager;
+  }
+
+  /** PromptBuilder 实例（用于结构化 system prompt 构建） */
+  private promptBuilder: any | null = null;
+  /** DeepSeek prefix cache: 缓存的稳定 system prompt 前缀 */
+  private _cachedPrefix: string | null = null;
+  /** 动态数据提供者（天气/任务/城市，每次对话前调用获取最新值） */
+  private dynamicDataProvider: (() => { weatherInfo: string; taskSummary: string; cityName: string }) | null = null;
+
+  /**
+   * 注入 PromptBuilder 实例
+   */
+  setPromptBuilder(builder: any): void {
+    this.promptBuilder = builder;
+    console.log('[SOPAgentEngine] PromptBuilder 已注入');
+  }
+
+  /**
+   * 注入动态数据提供者（天气/任务/城市）
+   */
+  setDynamicDataProvider(provider: () => { weatherInfo: string; taskSummary: string; cityName: string }): void {
+    this.dynamicDataProvider = provider;
   }
 
   /**
@@ -1273,6 +1495,19 @@ export class SOPAgentEngine {
       }
     }
 
+    // ========== 记忆系统：对话前预取相关记忆 ==========
+    let memoryContext = '';
+    if (this.memoryManager) {
+      try {
+        memoryContext = this.memoryManager.prefetchAll(input, this.config.sessionId);
+        if (memoryContext) {
+          console.log('[SOPAgentEngine] 记忆预取成功，上下文长度:', memoryContext.length);
+        }
+      } catch (e) {
+        console.warn('[SOPAgentEngine] 记忆预取失败:', e);
+      }
+    }
+
     // ========== 触发 UserPromptSubmit Hook（用户提交输入时）==========
     HookEngine.getInstance().executeHooks('UserPromptSubmit', {
       event: 'UserPromptSubmit',
@@ -1295,21 +1530,75 @@ export class SOPAgentEngine {
     };
 
     // 阶段 4：主查询循环
-    // 动态注入灵犀行为 prompt（每次交互都刷新情绪/生命状态）
-    let dynamicSystemPrompt = this.config.systemPrompt || '';
-    if (this.lingxiHandler) {
-      const behaviorPrompt = this.lingxiHandler.getBehaviorPrompt();
-      if (behaviorPrompt) {
-        dynamicSystemPrompt += `\n\n${behaviorPrompt}`;
+    // 动态构建 system prompt（PromptBuilder 优先，降级走手拼）
+    let dynamicSystemPrompt: string;
+
+    if (this.promptBuilder) {
+      // 新路径：PromptBuilder 一次性构建完整 system prompt
+      const behaviorPrompt = this.lingxiHandler?.getBehaviorPrompt?.() || '';
+      const dynamicData = this.dynamicDataProvider?.() || { weatherInfo: '', taskSummary: '', cityName: '' };
+      const availableTools = this.toolOrchestrator.getRegistry().getAllTools();
+
+      const result = await this.promptBuilder.buildSystemPrompt({
+        availableTools,
+        memoryContext,
+        lingxiBehaviorPrompt: behaviorPrompt,
+        weatherContext: dynamicData.weatherInfo,
+        taskSummary: dynamicData.taskSummary,
+        cityName: dynamicData.cityName,
+        sessionId: this.config.sessionId,
+        userId: this.config.userId,
+        activeSkills: [],
+      });
+      dynamicSystemPrompt = result.systemPrompt;
+
+      // DeepSeek prefix cache 优化：
+      // system prompt 分为 cachedPrompt（稳定） + dynamicPrompt（动态）
+      // 稳定前缀保持不变，动态部分用第二条 system 消息追加
+      if (result.cachedPrompt && result.dynamicPrompt) {
+        // 首次构建或稳定前缀变化时，设置 cached 部分
+        if (!this._cachedPrefix || this._cachedPrefix !== result.cachedPrompt) {
+          this._cachedPrefix = result.cachedPrompt;
+          if (this.mutableMessages[0]?.role === 'system') {
+            this.mutableMessages[0].content = result.cachedPrompt;
+          } else {
+            this.mutableMessages.unshift({ role: 'system', content: result.cachedPrompt, timestamp: Date.now() });
+          }
+        }
+
+        // 动态部分：更新第二条 system 消息（或插入）
+        const dynamicIdx = this.mutableMessages.findIndex((m: any, i: number) => i > 0 && m.role === 'system');
+        if (dynamicIdx >= 0) {
+          this.mutableMessages[dynamicIdx].content = result.dynamicPrompt;
+        } else {
+          this.mutableMessages.splice(1, 0, { role: 'system', content: result.dynamicPrompt, timestamp: Date.now() });
+        }
+      } else {
+        // 降级：没有分离缓存时，整体更新
+        if (this.mutableMessages[0]?.role === 'system') {
+          this.mutableMessages[0].content = dynamicSystemPrompt;
+        }
+      }
+    } else {
+      // 降级路径：原来的字符串拼接（向后兼容）
+      dynamicSystemPrompt = this.config.systemPrompt || '';
+      if (this.lingxiHandler) {
+        const behaviorPrompt = this.lingxiHandler.getBehaviorPrompt();
+        if (behaviorPrompt) {
+          dynamicSystemPrompt += `\n\n${behaviorPrompt}`;
+        }
+      }
+      if (memoryContext) {
+        dynamicSystemPrompt += `\n\n${memoryContext}`;
       }
     }
 
     const state: AgentState = {
       messages: [...this.mutableMessages],
       toolResults: this.toolResults,
-      budget: { ...this.budget },
+      budget: { ...this.budget, currentApiCalls: 0, currentTurns: 0 },
       contextWindow: { ...this.contextWindow },
-      turnCount: this.budget.currentTurns,
+      turnCount: 0,  // 每次用户发新消息都重置，避免跨消息累积导致后续轮次不足
       transition: undefined,
       hasAttemptedCompression: false,
       consecutiveCompressionFailures: 0,
@@ -1347,6 +1636,17 @@ export class SOPAgentEngine {
       }
       // iteration.value 是 agentLoop 的 return 值（TerminalState）
       terminalResult = iteration.value as TerminalState;
+
+      // 如果终止原因是 max_turns 且 AI 没有输出文字，
+      // yield complete 事件让前端拿到有意义的消息
+      if (terminalResult.reason === 'max_turns' && terminalResult.finalMessage) {
+        yield {
+          type: 'complete' as const,
+          finalMessage: terminalResult.finalMessage,
+          turnCount: terminalResult.usage.totalTurns,
+          usage: terminalResult.usage,
+        } as AgentEvent;
+      }
     } catch (error) {
       terminalResult = {
         reason: 'unrecoverable_error',
@@ -1368,7 +1668,9 @@ export class SOPAgentEngine {
     }
 
     // 阶段 5：更新内部状态
-    this.mutableMessages = state.messages;
+    // 写回前清理孤儿 tool_use（防止工具执行中途异常导致 tool_use 无配对 tool_result）
+    const cleanedMessages = this._cleanOrphanToolMessages(state.messages);
+    this.mutableMessages = cleanedMessages;
     this.toolResults = state.toolResults;
     this.budget.currentTurns = state.budget.currentTurns;
     this.budget.currentApiCalls = state.budget.currentApiCalls;
@@ -1394,6 +1696,35 @@ export class SOPAgentEngine {
 
     // 阶段 6：返回终止状态
     return terminalResult;
+  }
+
+  /**
+   * 清理消息历史中的孤儿 tool_use
+   *
+   * 当工具执行中途异常时，tool_use 已 push 但 tool_result 没 push，
+   * 导致消息历史中存在没有配对 tool_result 的 tool_use。
+   * 这些孤儿 tool_use 会在下次 convertToApiMessages 时被合并为
+   * assistant(tool_calls)，但缺少对应的 tool 响应，导致 DeepSeek 400。
+   *
+   * @param messages - 原始消息数组
+   * @returns 清理后的消息数组
+   */
+  private _cleanOrphanToolMessages(messages: Message[]): Message[] {
+    // 收集所有 tool_result 的 tool_call_id
+    const resultIds = new Set<string>();
+    for (const msg of messages) {
+      if (msg.role === 'tool_result' && msg.tool_call_id) {
+        resultIds.add(msg.tool_call_id);
+      }
+    }
+
+    // 移除没有配对 tool_result 的 tool_use
+    return messages.filter(msg => {
+      if (msg.role === 'tool_use' && msg.tool_call_id) {
+        return resultIds.has(msg.tool_call_id);
+      }
+      return true;
+    });
   }
 
   /**

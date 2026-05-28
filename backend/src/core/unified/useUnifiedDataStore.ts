@@ -40,10 +40,6 @@ const DEFAULT_UNIFIED_DATA: UnifiedData = {
     totalEvents: 0,
     totalPomodoros: 0,
     completedPomodoros: 0,
-    // 课程管理相关统计
-    totalCourses: 0,
-    activeCourses: 0,
-    completedCourses: 0,
     // AI相关统计
     totalConversations: 0,
     activeModels: 0,
@@ -66,10 +62,6 @@ const calculateStats = (data: UnifiedData): UnifiedData['stats'] => {
     totalEvents: data.calendarEvents.length,
     totalPomodoros: data.pomodoroSessions.length,
     completedPomodoros: data.pomodoroSessions.filter((session) => session.completed).length,
-    // 课程管理相关统计
-    totalCourses: data.courses.length,
-    activeCourses: data.courses.filter((course) => course.status === 'in-progress').length,
-    completedCourses: data.courses.filter((course) => course.status === 'completed').length,
   };
 };
 

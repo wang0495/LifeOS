@@ -116,7 +116,7 @@ export class UserDataStorage {
   async deleteAllData(userId: string): Promise<void> {
     // 所有集合名称
     const collectionNames = [
-      'tasks', 'calendarEvents', 'courses', 'attendances', 'extraHours',
+      'tasks', 'calendarEvents',
       'teachingPlans', 'classProgresses', 'pomodoroSessions', 'pomodoroSettings',
       'aiConversations', 'emotionRecords', 'financialTransactions', 'financialAccounts',
       'assets', 'socialContacts', 'socialGroups', 'gifts', 'habits', 'habitLogs'

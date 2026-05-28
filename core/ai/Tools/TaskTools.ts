@@ -192,7 +192,7 @@ const ListTasksInputSchema = z.object({
   /** 是否只查询今日任务 */
   todayOnly: z.boolean().optional().default(false),
   /** 是否包含已完成的过期任务 */
-  includeCompleted: z.boolean().optional().default(true),
+  includeCompleted: z.boolean().optional().default(false),
   /** 分页：每页数量 */
   limit: z.number().min(1).max(100).optional().default(50),
   /** 分页：偏移量 */
@@ -205,7 +205,7 @@ const ListTasksInputSchema = z.object({
  */
 export const listTasksTool: Tool<typeof ListTasksInputSchema, Task[]> = {
   name: 'listTasks',
-  description: '查询任务列表。支持按状态、优先级、类别、标签等条件过滤，也可以只查询今日任务。',
+  description: '查询任务列表。支持按状态、优先级等条件过滤。当用户提到任务相关操作时，先调用此工具获取任务列表和 ID。',
   inputSchema: ListTasksInputSchema,
   category: ToolCategory.Task,
   security: {
@@ -352,7 +352,7 @@ const DeleteTaskInputSchema = z.object({
  */
 export const deleteTaskTool: Tool<typeof DeleteTaskInputSchema, { deleted: boolean; taskId: string }> = {
   name: 'deleteTask',
-  description: '永久删除一个任务。此操作不可撤销，需要用户确认。需要提供任务 ID。',
+  description: '删除一个任务。先用 listTasks 获取任务 ID，再用此工具删除。需要提供任务 ID（字符串）。',
   inputSchema: DeleteTaskInputSchema,
   category: ToolCategory.Task,
   security: {

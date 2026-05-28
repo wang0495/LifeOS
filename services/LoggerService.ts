@@ -1,7 +1,8 @@
 // 日志记录服务
 
 // API基础URL - 与其他服务保持一致
-const API_BASE_URL = '/api';
+const API_BASE_URL = '/lifeos/api';
+import { sessionManager } from '../auth/SessionManager';
 
 // 导入存储服务
 import { getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem } from './storageService';
@@ -61,7 +62,7 @@ export class LoggerService {
     maxLogs: 1000,
     logLevel: LogLevel.INFO,
     syncInterval: 60 * 1000, // 默认1分钟同步一次
-    syncUrl: '/api/logs/bulk-add' // 默认同步API地址
+    syncUrl: '/lifeos/api/logs/bulk-add' // 默认同步API地址
   };
   
   private config: LoggerConfig;
@@ -286,7 +287,8 @@ export class LoggerService {
       const response = await fetch(syncUrl, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + (sessionManager.getSession()?.token || ''),
         },
         body: JSON.stringify({ logs: unsyncedLogs })
       });

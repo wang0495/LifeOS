@@ -1,9 +1,12 @@
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
 import { User, AuthState, LoginRequest, RegisterRequest } from './types';
 import { authService } from './AuthService';
+import { sessionManager } from './SessionManager';
 import { dataManager } from '../core/data/DataManager';
 import { eventBus } from '../core/EventBus';
 import { syncService } from '../services/syncService';
+import { wsSyncClient } from '../services/wsSyncClient';
+import { migrateToUserPrefix } from '../services/storageService';
 
 // 认证上下文类型
 interface AuthContextType {
@@ -35,10 +38,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   useEffect(() => {
     const initializeAuth = async () => {
       try {
-        const isAuthenticated = authService.isAuthenticated();
+        const isAuthenticated = await authService.isAuthenticated();
         if (isAuthenticated) {
           try {
             const user = await authService.getCurrentUser();
+            // 恢复会话时也执行数据迁移（旧数据可能还没迁移）
+            if (user?.id) migrateToUserPrefix(user.id);
+
+            // 恢复会话时启动同步和 WebSocket
+            syncService.startAutoSync();
+            const session = sessionManager.getSession();
+            if (session?.token) {
+              wsSyncClient.connect(session.token);
+            }
+
             setState(prev => ({
               ...prev,
               user,
@@ -87,14 +100,25 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // 更新DataManager的用户ID
       if (response.user?.id) {
         await dataManager.updateUserId(response.user.id);
+        // 将无前缀的旧数据迁移到带用户前缀的新 key
+        migrateToUserPrefix(response.user.id);
       }
-      
+
       // 发布用户登录事件
       eventBus.emit('userLoggedIn', { user: response.user });
-      
-      // 启动数据同步
-      syncService.syncData(); // 立即同步一次
-      syncService.startAutoSync(); // 启动自动同步
+
+      // 启动数据同步（先从服务器拉取，再启动自动同步）
+      try {
+        await syncService.syncFromServer();
+      } catch (syncErr) {
+        console.warn('登录后从服务器拉取数据失败:', syncErr);
+      }
+      syncService.startAutoSync();
+
+      // 启动 WebSocket 实时同步
+      if (response.token) {
+        wsSyncClient.connect(response.token);
+      }
     } catch (error) {
       console.error('登录失败:', error);
       setState(prev => ({
@@ -120,16 +144,27 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // 更新DataManager的用户ID
       if (response.user?.id) {
         await dataManager.updateUserId(response.user.id);
+        // 将无前缀的旧数据迁移到带用户前缀的新 key
+        migrateToUserPrefix(response.user.id);
       }
-      
+
       // 发布用户登录事件
       eventBus.emit('userLoggedIn', { user: response.user });
-      
-      // 启动数据同步
-      syncService.syncData(); // 立即同步一次
-      syncService.startAutoSync(); // 启动自动同步
+
+      // 启动数据同步（先从服务器拉取，再启动自动同步）
+      try {
+        await syncService.syncFromServer();
+      } catch (syncErr) {
+        console.warn('注册后从服务器拉取数据失败:', syncErr);
+      }
+      syncService.startAutoSync();
+
+      // 启动 WebSocket 实时同步
+      if (response.token) {
+        wsSyncClient.connect(response.token);
+      }
     } catch (error) {
-      console.error('注册失败:', error);
+      console.error('注册失败', error);
       setState(prev => ({
         ...prev,
         isLoading: false

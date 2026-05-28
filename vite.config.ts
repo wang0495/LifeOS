@@ -6,13 +6,25 @@ import path from 'path';
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: '/lifeos/',
   build: {
     sourcemap: 'hidden',
   },
   server: {
     port: 5173,
     strictPort: true,
-    allowedHosts: ['xg1978bo2987.vicp.fun']
+    allowedHosts: ['xg1978bo2987.vicp.fun'],
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3030',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:3030',
+        ws: true,
+        changeOrigin: true,
+      },
+    },
   },
   resolve: {
     alias: {
@@ -36,7 +48,7 @@ export default defineConfig({
       autoTheme: true,
       autoThemeTarget: '#root'
     }),
-    tsconfigPaths()
+    tsconfigPaths({ ignoreConfigErrors: true })
   ],
   test: {
     include: ['tests/**/*.test.ts'],

@@ -1,16 +1,16 @@
 import { create } from 'zustand';
 import { fetchCurrentWeather, WeatherData } from '../services/WeatherService';
-import { detectLocation, toQWeatherLocation, LocationInfo } from '../services/LocationService';
+import { getSavedLocation, toQWeatherLocation, setCityByName, LocationInfo } from '../services/LocationService';
 
 interface WeatherState {
   weather: WeatherData | null;
   loading: boolean;
   error: string | null;
-  /** 和风天气 location 参数（城市ID 或 经度,纬度） */
+  /** 和风天气 location 参数（经度,纬度） */
   location: string;
-  /** 检测到的城市名 */
+  /** 显示的城市名 */
   cityName: string;
-  /** 位置是否已检测 */
+  /** 位置是否已初始化 */
   located: boolean;
 
   fetchWeather: () => Promise<void>;
@@ -18,26 +18,25 @@ interface WeatherState {
   setLocation: (location: string, cityName?: string) => void;
 }
 
+function loadInitialLocation(): { location: string; cityName: string } {
+  const info = getSavedLocation();
+  return { location: toQWeatherLocation(info), cityName: info.cityName };
+}
+
+const initial = loadInitialLocation();
+
 export const useWeatherStore = create<WeatherState>()((set, get) => ({
   weather: null,
   loading: false,
   error: null,
-  location: '112.94,28.23', // 默认长沙坐标（会被自动检测覆盖）
-  cityName: '长沙',
-  located: false,
+  location: initial.location,
+  cityName: initial.cityName,
+  located: true, // 手动模式下始终为 true
 
   detectAndFetch: async () => {
-    if (get().located) return;
-    try {
-      const info: LocationInfo = await detectLocation();
-      const locStr = toQWeatherLocation(info);
-      set({ location: locStr, cityName: info.cityName, located: true });
-      // 检测完立即拉天气
-      await get().fetchWeather();
-    } catch {
-      set({ located: true }); // 标记已尝试，避免反复检测
-      await get().fetchWeather();
-    }
+    // 手动模式：直接用保存的位置拉天气
+    if (get().located && get().weather) return;
+    await get().fetchWeather();
   },
 
   fetchWeather: async () => {
@@ -55,9 +54,12 @@ export const useWeatherStore = create<WeatherState>()((set, get) => ({
   },
 
   setLocation: (location: string, cityName?: string) => {
-    const updates: Partial<WeatherState> = { location, located: true };
-    if (cityName) updates.cityName = cityName;
-    set(updates);
+    if (cityName) {
+      const info = setCityByName(cityName);
+      set({ location: toQWeatherLocation(info), cityName: info.cityName, located: true });
+    } else {
+      set({ location, located: true });
+    }
     get().fetchWeather();
   },
 }));

@@ -14,6 +14,7 @@
 
 import type { MemoryProvider, MemoryToolSchema, ToolCallArgs } from './MemoryManager';
 import { VectorIndex, buildMemoryVectorIndex, createSemanticPrefetcher } from './VectorIndex';
+import { getLocalStorageItem, setLocalStorageItem } from '../../services/storageService';
 
 /**
  * 用户偏好记忆
@@ -461,9 +462,8 @@ export class BuiltinMemoryProvider implements MemoryProvider {
    */
   private _loadFromStorage(): void {
     try {
-      const stored = localStorage.getItem(MEMORY_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<BuiltinMemoryData>;
+      const parsed = getLocalStorageItem<Partial<BuiltinMemoryData> | null>(MEMORY_STORAGE_KEY, null);
+      if (parsed) {
         this._memoryData = BuiltinMemoryProvider._mergeMemoryData(DEFAULT_MEMORY_DATA, parsed);
       }
     } catch (error) {
@@ -477,8 +477,7 @@ export class BuiltinMemoryProvider implements MemoryProvider {
    */
   private _saveToStorage(): void {
     try {
-      const serialized = JSON.stringify(this._memoryData);
-      localStorage.setItem(MEMORY_STORAGE_KEY, serialized);
+      setLocalStorageItem(MEMORY_STORAGE_KEY, this._memoryData);
     } catch (error) {
       console.error('[BuiltinMemoryProvider] 保存到 LocalStorage 失败:', error);
       // 如果 LocalStorage 已满，尝试清理缓存

@@ -6,7 +6,9 @@
  */
 
 import { Tool, ToolCategory, ToolRegistration } from './Tool';
-import { TaskCreateTool, TaskGetTool, TaskListTool, TaskUpdateTool } from '../tasks/tools';
+import { taskTools } from './Tools/TaskTools';
+import { diaryTools } from './Tools/DiaryTools';
+import { LINGXI_TOOLS } from './Tools/LingxiTools';
 
 /**
  * 将 Zod v4 schema 转换为 OpenAI 兼容的 JSON Schema
@@ -55,22 +57,49 @@ export class ToolRegistry {
   }
 
   /**
-   * 注册内置工具
+   * 注册内置工具（带容错）
    *
-   * 包括任务工具等系统内置工具。
-   * 注意：SkillTool 不在这里注册，因为它依赖 SkillExecutor，存在循环依赖问题。
-   * SkillTool 的注册通过 registerSkillTool() 延迟执行。
+   * 核心工具（任务/日记/灵犀）使用静态 import，确保始终可用。
+   * 其他工具使用动态 import，加载失败不影响核心功能。
    */
   private registerBuiltinTools(): void {
-    // 注册任务工具
-    this.register(TaskCreateTool);
-    console.log('[ToolRegistry] TaskCreateTool 已注册');
-    this.register(TaskGetTool);
-    console.log('[ToolRegistry] TaskGetTool 已注册');
-    this.register(TaskListTool);
-    console.log('[ToolRegistry] TaskListTool 已注册');
-    this.register(TaskUpdateTool);
-    console.log('[ToolRegistry] TaskUpdateTool 已注册');
+    // 核心工具：静态 import，必须可用
+    const core: [string, Tool[]][] = [
+      ['任务', taskTools],
+      ['日记', diaryTools],
+      ['灵犀', LINGXI_TOOLS],
+    ];
+    for (const [label, tools] of core) {
+      try {
+        const count = this.registerBatch(tools);
+        console.log(`[ToolRegistry] 已注册 ${count} 个${label}工具`);
+      } catch (e) {
+        console.warn(`[ToolRegistry] ${label}工具注册失败:`, e);
+      }
+    }
+
+    // 扩展工具：动态 import，容错处理
+    const extensions: [string, () => Promise<any>][] = [
+      ['习惯', () => import('./Tools/HabitTools')],
+      ['日历', () => import('./Tools/CalendarTools')],
+      ['提醒', () => import('./Tools/ReminderTools')],
+      ['财务', () => import('./Tools/FinanceTools')],
+      ['阅读', () => import('./Tools/ReadingTools')],
+      ['健康', () => import('./Tools/HealthTools')],
+      ['知识', () => import('./Tools/KnowledgeTools')],
+      ['搜索', () => import('./Tools/WebSearchTools')],
+    ];
+    for (const [label, loader] of extensions) {
+      loader().then((mod: any) => {
+        const tools = Object.values(mod).find((v): v is Tool[] => Array.isArray(v) && v.length > 0 && v[0]?.name && v[0]?.execute) as Tool[] | undefined;
+        if (tools) {
+          const count = this.registerBatch(tools);
+          console.log(`[ToolRegistry] 已注册 ${count} 个${label}工具（异步）`);
+        }
+      }).catch((e) => {
+        console.warn(`[ToolRegistry] ${label}工具加载失败:`, e);
+      });
+    }
   }
 
   /**
@@ -326,7 +355,7 @@ export class ToolRegistry {
       parameters: Record<string, unknown>;
     };
   }> {
-    return this.getAllTools().map(tool => ({
+    const tools = this.getAllTools().map(tool => ({
       type: 'function' as const,
       function: {
         name: tool.name,
@@ -334,5 +363,7 @@ export class ToolRegistry {
         parameters: tool.inputSchema ? schemaToJsonSchema(tool.inputSchema) : { type: 'object', properties: {} }
       }
     }));
+    console.log(`[ToolRegistry] toOpenAIFormat: ${tools.length} 个工具, 名称: [${tools.map(t => t.function.name).join(', ')}]`);
+    return tools;
   }
 }

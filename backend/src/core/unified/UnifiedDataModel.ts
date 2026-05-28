@@ -12,64 +12,6 @@ interface BaseItem {
   userId: string;
 }
 
-// 课程状态类型
-type CourseStatus = 'not-started' | 'in-progress' | 'completed';
-
-// 出勤类型
-type AttendanceType = 'present' | 'absent' | 'late';
-
-// 课程模型
-interface Course {
-  id: string;
-  name: string;
-  totalHours: number;
-  usedHours: number;
-  remainingHours: number;
-  status: CourseStatus;
-  price: number;
-  externalLink: string;
-  teachingPlanId?: string;
-  classProgressIds: string[];
-  createdAt: number;
-  updatedAt: number;
-}
-
-// 课程出勤记录模型
-interface CourseAttendance {
-  id: string;
-  courseId: string;
-  date: number;
-  attendance: AttendanceType;
-  hoursUsed: number;
-  notes: string;
-}
-
-// 额外课时模型
-interface ExtraCourseHour {
-  id: string;
-  courseId: string;
-  date: number;
-  hours: number;
-  notes: string;
-}
-
-// 教学计划模型
-interface TeachingPlan {
-  id: string;
-  course: string;
-  courseId?: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-// 班级进度模型
-interface ClassProgress {
-  id: string;
-  classId: string;
-  progress: string;
-  lastUpdated: number;
-}
-
 // 任务优先级类型
 type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -170,23 +112,23 @@ interface PomodoroSettings {
 }
 
 // AI消息模型
-export interface AIMessage {
+interface AIMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: string;
-  metadata?: Record<string, any>;
+  metadata?: any;
 }
 
 // AI对话模型
-export interface AIConversation {
+interface AIConversation {
   id: string;
   title: string;
   messages: AIMessage[];
   modelId: string | null;
   createdAt: string;
   updatedAt: string;
-  context?: Record<string, any>;
+  context?: any;
   tags?: string[];
   isArchived: boolean;
   settings: {
@@ -197,7 +139,7 @@ export interface AIConversation {
 }
 
 // AI模型配置
-export interface AIModel {
+interface AIModel {
   id: string;
   name: string;
   type: string;
@@ -218,10 +160,6 @@ interface UnifiedData {
   calendarEvents: CalendarEvent[];
   pomodoroSessions: PomodoroSession[];
   pomodoroSettings: PomodoroSettings;
-  // 课程管理相关数据
-  courses: Course[];
-  attendances: CourseAttendance[];
-  extraHours: ExtraCourseHour[];
   teachingPlans: TeachingPlan[];
   classProgresses: ClassProgress[];
   // AI相关数据
@@ -236,44 +174,34 @@ interface UnifiedData {
     totalEvents: number;
     totalPomodoros: number;
     completedPomodoros: number;
-    // 课程管理相关统计
-    totalCourses: number;
-    activeCourses: number;
-    completedCourses: number;
     // AI相关统计
     totalConversations?: number;
     activeModels?: number;
   };
 }
 
+// 教学计划模型
+interface TeachingPlan {
+  id: string;
+  course: string;
+  courseId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// 班级进度模型
+interface ClassProgress {
+  id: string;
+  classId: string;
+  progress: string;
+  lastUpdated: number;
+}
+
 // 数据变更事件类型
-type DataChangeEventType =
-  | 'taskAdded'
-  | 'taskUpdated'
-  | 'taskDeleted'
-  | 'eventAdded'
-  | 'eventUpdated'
-  | 'eventDeleted'
-  | 'sessionAdded'
-  | 'sessionUpdated'
-  | 'sessionDeleted'
-  | 'settingsUpdated'
-  | 'dataSync'
-  | 'courseAdded'
-  | 'courseUpdated'
-  | 'courseDeleted'
-  | 'attendanceAdded'
-  | 'attendanceUpdated'
-  | 'attendanceDeleted'
-  | 'extraHourAdded'
-  | 'extraHourUpdated'
-  | 'extraHourDeleted'
-  | 'teachingPlanAdded'
-  | 'teachingPlanUpdated'
-  | 'teachingPlanDeleted'
-  | 'classProgressAdded'
-  | 'classProgressUpdated'
-  | 'classProgressDeleted';
+type DataChangeEventType = 'taskAdded' | 'taskUpdated' | 'taskDeleted' |
+  'eventAdded' | 'eventUpdated' | 'eventDeleted' |
+  'sessionAdded' | 'sessionUpdated' | 'sessionDeleted' |
+  'settingsUpdated' | 'dataSync';
 
 // 数据变更事件
 interface DataChangeEvent {
@@ -283,7 +211,7 @@ interface DataChangeEvent {
 }
 
 // 事件监听器类型
-type DataChangeListener = (event: DataChangeEvent) => void;
+type EventListener = (event: DataChangeEvent) => void;
 
 export type {
   BaseItem,
@@ -298,73 +226,7 @@ export type {
   UnifiedData,
   DataChangeEventType,
   DataChangeEvent,
-  DataChangeListener,
-  // 课程管理相关类型
-  Course,
-  CourseStatus,
-  CourseAttendance,
-  AttendanceType,
-  ExtraCourseHour,
+  EventListener,
   TeachingPlan,
-  ClassProgress,
+  ClassProgress
 };
-
-export { AIMessage, AIConversation, AIModel };
-
-// 需要同步的完整数据类型列表
-export const SYNCABLE_DATA_TYPES = [
-  // 任务管理
-  'tasks',
-  // 日历管理
-  'calendarEvents',
-  // 番茄钟
-  'pomodoroSessions',
-  'pomodoroSettings',
-  // 课程管理
-  'courses',
-  'attendances',
-  'extraHours',
-  'teachingPlans',
-  'classProgresses',
-  // AI功能
-  'aiConversations',
-  'aiModels',
-  // 统计数据
-  'stats',
-] as const;
-
-export type SyncableDataType = typeof SYNCABLE_DATA_TYPES[number];
-
-// 额外需要同步的localforage键（非Zustand存储）
-export const SYNCABLE_STORAGE_KEYS = [
-  'sop-emotion-records',
-  'fitnessProfile',
-  'weightRecords',
-  'workoutPlans',
-  'workoutLogs',
-  'mealLogs',
-  'socialContacts',
-  'socialGroups',
-  'gifts',
-  'financialAccounts',
-  'financialTransactions',
-  'assets',
-  'pomodoro_detailed_analytics',
-  'ai_conversation_history',
-  'sop-journal',
-  'sop-readingmanagement',
-  'sop-creativeinspiration',
-  'sop-lifemap',
-  'settingItems',
-  'wishlistItems',
-] as const;
-
-export type SyncableStorageKey = typeof SYNCABLE_STORAGE_KEYS[number];
-
-// 所有需要同步的完整键列表
-export const ALL_SYNCABLE_KEYS = [
-  ...SYNCABLE_DATA_TYPES,
-  ...SYNCABLE_STORAGE_KEYS,
-] as const;
-
-export type AllSyncableKey = typeof ALL_SYNCABLE_KEYS[number];

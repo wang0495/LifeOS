@@ -12,7 +12,9 @@ import { SOUL_PROMPT } from './soul';
 import { SocialTimeline } from './SocialTimeline';
 import { PatternEngine } from './PatternEngine';
 import { VisionAnalyzer } from './VisionAnalyzer';
+import { LifeTrajectoryEngine } from './LifeTrajectory';
 import { VectorIndex } from '../../memory/VectorIndex';
+import { UnifiedDataService } from '../../unified/UnifiedDataService';
 
 // ─── Context 接口 ────────────────────────────────────────
 
@@ -29,6 +31,8 @@ export interface LingxiContextValue {
   patternEngine: PatternEngine;
   /** 视觉分析引擎实例 */
   visionAnalyzer: VisionAnalyzer;
+  /** 人生轨迹引擎实例 */
+  trajectoryEngine: LifeTrajectoryEngine;
   /** 记忆向量索引用于语义搜索 */
   memoryIndex: VectorIndex;
   /** 当前情绪状态（响应式） */
@@ -62,7 +66,13 @@ export function LingxiProvider({ children }: LingxiProviderProps) {
   const timelineRef = useRef<SocialTimeline>(new SocialTimeline());
   const patternRef = useRef<PatternEngine>(new PatternEngine());
   const visionRef = useRef<VisionAnalyzer>(new VisionAnalyzer());
-  const memoryIndexRef = useRef<VectorIndex>(new VectorIndex());
+  const trajectoryRef = useRef<LifeTrajectoryEngine>(new LifeTrajectoryEngine());
+  // 提前读取 SiliconFlow API Key（用于 VectorIndex + VisionAnalyzer）
+  const sfKey = typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_SILICONFLOW_API_KEY || ''
+    : '';
+
+  const memoryIndexRef = useRef<VectorIndex>(new VectorIndex({ apiKey: sfKey }));
 
   // 响应式状态（驱动 UI 更新）
   const [emotionState, setEmotionState] = useState<EmotionState>(emotionRef.current.getState());
@@ -79,10 +89,10 @@ export function LingxiProvider({ children }: LingxiProviderProps) {
     // 从 localStorage 加载朋友圈历史
     timelineRef.current.loadFromStorage();
 
-    // 给视觉分析注入 SiliconFlow API Key
-    const sfKey = typeof import.meta !== 'undefined' && import.meta.env
-      ? import.meta.env.VITE_SILICONFLOW_API_KEY || ''
-      : '';
+    // 加载行为模式历史
+    patternRef.current.loadFromStorage();
+
+    // 给视觉分析注入 SiliconFlow API Key（复用组件级 sfKey）
     if (sfKey) {
       visionRef.current.setApiKey(sfKey);
     }
@@ -113,8 +123,11 @@ export function LingxiProvider({ children }: LingxiProviderProps) {
     // 更新生命状态
     life.onUserMessage(message);
 
-    // 行为模式检测（检测截止前拖延等模式）
-    patternRef.current.checkAndDetect('chat', { content: message });
+    // 行为模式检测（内容感知，检测 5 种模式）
+    const hour = new Date().getHours();
+    const activeTaskCount = getActiveTaskCount();
+    patternRef.current.analyzeMessage(message, { hour, activeTaskCount });
+    patternRef.current.saveToStorage();
 
     // 刷新响应式状态
     setEmotionState(emo.getState());
@@ -145,6 +158,12 @@ export function LingxiProvider({ children }: LingxiProviderProps) {
     const lifePrompt = life.getBehaviorPrompt();
     if (lifePrompt) parts.push(lifePrompt);
 
+    const patternPrompt = patternRef.current.getContextPrompt();
+    if (patternPrompt) parts.push(patternPrompt);
+
+    const trajectoryCtx = trajectoryRef.current.getTrajectoryContext();
+    if (trajectoryCtx) parts.push(trajectoryCtx);
+
     return parts.join('\n');
   }, []);
 
@@ -161,6 +180,7 @@ export function LingxiProvider({ children }: LingxiProviderProps) {
     socialTimeline: timelineRef.current,
     patternEngine: patternRef.current,
     visionAnalyzer: visionRef.current,
+    trajectoryEngine: trajectoryRef.current,
     memoryIndex: memoryIndexRef.current,
     emotionState,
     lifeState,
@@ -195,9 +215,8 @@ export default LingxiContext;
 function buildMemoryIndex(index: VectorIndex): void {
   try {
     index.clear();
-    const raw = localStorage.getItem('sop-unified-data');
-    if (!raw) return;
-    const data = JSON.parse(raw);
+    const data = UnifiedDataService.getInstance().getData() as any;
+    if (!data) return;
 
     // 日记条目
     const diaries: any[] = data?.diaryEntries || [];
@@ -217,4 +236,17 @@ function buildMemoryIndex(index: VectorIndex): void {
       }
     }
   } catch { /* ignore */ }
+}
+
+// ─── 辅助：获取未完成任务数 ────────────────────────────────
+
+function getActiveTaskCount(): number {
+  try {
+    const data = UnifiedDataService.getInstance().getData() as any;
+    if (!data) return 0;
+    const tasks: any[] = data?.tasks || [];
+    return tasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled').length;
+  } catch {
+    return 0;
+  }
 }

@@ -16,8 +16,8 @@ import { DiaryEntry } from '../../../types';
  * 写日记的输入参数 Schema
  */
 const WriteDiaryInputSchema = z.object({
-  /** 日记内容 */
-  content: z.string().min(1, '日记内容不能为空').max(50000, '日记内容过长'),
+  /** 日记内容（可选，不传时根据情绪信息自动生成） */
+  content: z.string().max(50000, '日记内容过长').optional().default(''),
   /** 日记日期（可选，默认为今天，格式：YYYY-MM-DD） */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式无效，应为 YYYY-MM-DD').optional(),
   /** 情绪类型（可选） */
@@ -41,7 +41,7 @@ const WriteDiaryInputSchema = z.object({
  */
 export const writeDiaryTool: Tool<typeof WriteDiaryInputSchema, DiaryEntry> = {
   name: 'writeDiary',
-  description: '写一篇日记。需要提供日记内容，可选指定日期（默认为今天）、情绪信息、标签等。如果指定日期已有日记，则将新内容追加到现有日记后面。',
+  description: '写一篇日记。可以提供日记内容，也可以只提供情绪信息（此时会根据情绪自动生成简短内容）。可选指定日期（默认为今天）、情绪信息、标签等。如果指定日期已有日记，则将新内容追加到现有日记后面。',
   inputSchema: WriteDiaryInputSchema,
   category: ToolCategory.Diary,
   security: {
@@ -69,13 +69,16 @@ export const writeDiaryTool: Tool<typeof WriteDiaryInputSchema, DiaryEntry> = {
       const existingEntryIndex = existingEntries.findIndex(e => e.id === diaryId);
       const existingEntry = existingEntryIndex >= 0 ? existingEntries[existingEntryIndex] : undefined;
       
+      // 如果内容为空但提供了情绪信息，自动生成简短内容
+      const contentText = input.content || input.emotionNotes || (input.emotionType ? `心情${input.emotionType}` : '');
+      
       // 决定新内容的存储方式
       let newContent: string;
-      if (existingEntry?.content) {
+      if (existingEntry?.content && contentText) {
         // 如果已有日记内容，追加到后面
-        newContent = `${existingEntry.content}\n\n---\n\n${input.content}`;
+        newContent = `${existingEntry.content}\n\n---\n\n${contentText}`;
       } else {
-        newContent = input.content;
+        newContent = contentText || existingEntry?.content || '';
       }
       
       // 创建或更新日记条目

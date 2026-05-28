@@ -5,6 +5,8 @@
  * 灵犀的"朋友圈"——发布、点赞、评论、自动发帖
  */
 
+import { getLocalStorageItem, setLocalStorageItem } from '../../../services/storageService';
+
 // ─── LLM 调用接口 ──────────────────────────────────────
 
 export interface TimelineLLMCaller {
@@ -203,16 +205,15 @@ ${context}
   private saveToStorage(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.posts));
+      setLocalStorageItem(this.STORAGE_KEY, this.posts);
     } catch { /* ignore */ }
   }
 
   loadFromStorage(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const raw = localStorage.getItem(this.STORAGE_KEY);
-      if (!raw) return;
-      const data = JSON.parse(raw) as TimelinePost[];
+      const data = getLocalStorageItem<TimelinePost[] | null>(this.STORAGE_KEY, null);
+      if (!data) return;
       this.posts = data;
       let maxId = 0;
       for (const p of data) {

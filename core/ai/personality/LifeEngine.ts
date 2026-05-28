@@ -330,6 +330,9 @@ export class LingxiLifeEngine {
     this.updateState();
     this.decideAutonomousAction();
 
+    // 检查到期的定时提醒
+    this.checkDueReminders();
+
     // 检查傲娇/害羞超时
     this.emotionEngine?.checkGrumpyResolve();
     this.emotionEngine?.checkShyResolve();
@@ -443,6 +446,77 @@ export class LingxiLifeEngine {
         this.enqueueProactive('你怎么还不睡呀，身体要紧哦');
       }
     }
+  }
+
+  // ─── 定时提醒检查 ──────────────────────────────────────
+
+  private checkedReminderIds = new Set<string>();
+
+  private checkDueReminders(): void {
+    try {
+      // 延迟导入避免循环依赖
+      const { UnifiedDataService } = require('../../unified/UnifiedDataService');
+      const dataService = UnifiedDataService.getInstance();
+      const tasks = dataService.getTasks();
+      const now = Date.now();
+
+      // 查找到期的提醒任务
+      const dueReminders = tasks.filter(t =>
+        t.tags?.includes('reminder') &&
+        t.status === 'pending' &&
+        t.dueDate &&
+        new Date(t.dueDate).getTime() <= now &&
+        !this.checkedReminderIds.has(t.id)
+      );
+
+      for (const reminder of dueReminders) {
+        this.checkedReminderIds.add(reminder.id);
+
+        // 构造提醒消息
+        const reminderType = reminder.tags?.find(t => t.startsWith('reminder-type:'))?.replace('reminder-type:', '') || 'once';
+        let msg = `⏰ 提醒：${reminder.title}`;
+        if (reminder.description) {
+          msg += ` — ${reminder.description}`;
+        }
+
+        this.enqueueProactive(msg);
+
+        // 处理重复提醒
+        if (reminderType !== 'once' && reminder.repeat) {
+          const nextDate = this.calculateNextOccurrence(new Date(reminder.dueDate!), reminderType);
+          if (nextDate) {
+            dataService.updateTask(reminder.id, {
+              dueDate: nextDate.toISOString(),
+              status: 'pending'
+            } as any);
+            this.checkedReminderIds.delete(reminder.id);
+          }
+        } else {
+          // 一次性提醒标记为完成
+          dataService.updateTask(reminder.id, { status: 'completed' as any });
+        }
+      }
+    } catch (error) {
+      console.error('[LifeEngine] 检查提醒失败:', error);
+    }
+  }
+
+  private calculateNextOccurrence(currentDate: Date, repeatType: string): Date | null {
+    const next = new Date(currentDate);
+    switch (repeatType) {
+      case 'daily':
+        next.setDate(next.getDate() + 1);
+        break;
+      case 'weekly':
+        next.setDate(next.getDate() + 7);
+        break;
+      case 'monthly':
+        next.setMonth(next.getMonth() + 1);
+        break;
+      default:
+        return null;
+    }
+    return next;
   }
 
   private enqueueProactive(message: string): void {

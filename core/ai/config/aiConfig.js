@@ -67,7 +67,7 @@ export const MODEL_CONFIGS = {
   'deepseek-v4-flash': {
     model: 'deepseek-v4-flash',
     provider: 'openai',  // DeepSeek 兼容 OpenAI 协议
-    baseURL: 'https://api.deepseek.com',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/deepseek' : 'https://api.deepseek.com',
     contextWindow: 64000,
     capabilities: ['chat', 'classification', 'extraction', 'tool_use'],
     defaultParams: {
@@ -76,14 +76,14 @@ export const MODEL_CONFIGS = {
       top_p: 0.9,
     },
     timeout: 60000,
-    maxRetries: 2,
+    maxRetries: 4,
   },
 
   // ========== 轻量模型（用于意图分类、实体提取等简单任务） ==========
   'gpt-4o-mini': {
     model: 'gpt-4o-mini',
     provider: 'openai',
-    baseURL: 'https://api.openai.com/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/openai' : 'https://api.openai.com/v1',
     contextWindow: 128000,
     capabilities: ['chat', 'classification', 'extraction', 'translation'],
     defaultParams: {
@@ -98,7 +98,7 @@ export const MODEL_CONFIGS = {
   'glm-4-flash': {
     model: 'THUDM/glm-4-9b-chat',
     provider: 'siliconflow',
-    baseURL: 'https://api.siliconflow.cn/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
     contextWindow: 8192,
     capabilities: ['chat', 'classification', 'extraction', 'translation'],
     defaultParams: {
@@ -110,11 +110,26 @@ export const MODEL_CONFIGS = {
     maxRetries: 3,
   },
 
+  'qwen2.5-7b': {
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+    provider: 'siliconflow',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
+    contextWindow: 32768,
+    capabilities: ['chat', 'classification', 'extraction', 'summarization'],
+    defaultParams: {
+      temperature: 0.1,
+      max_tokens: 256,
+      top_p: 0.9,
+    },
+    timeout: 30000,
+    maxRetries: 2,
+  },
+
   // ========== 标准模型（用于日常对话、内容生成） ==========
   'gpt-4o': {
     model: 'gpt-4o',
     provider: 'openai',
-    baseURL: 'https://api.openai.com/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/openai' : 'https://api.openai.com/v1',
     contextWindow: 128000,
     capabilities: ['chat', 'analysis', 'reasoning', 'code', 'vision', 'tool_use'],
     defaultParams: {
@@ -129,7 +144,7 @@ export const MODEL_CONFIGS = {
   'glm-4-plus': {
     model: 'THUDM/glm-4-plus',
     provider: 'siliconflow',
-    baseURL: 'https://api.siliconflow.cn/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
     contextWindow: 32768,
     capabilities: ['chat', 'analysis', 'reasoning', 'code', 'tool_use'],
     defaultParams: {
@@ -145,7 +160,7 @@ export const MODEL_CONFIGS = {
   'claude-sonnet': {
     model: 'claude-sonnet-4-20250514',
     provider: 'anthropic',
-    baseURL: 'https://api.anthropic.com',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/anthropic' : 'https://api.anthropic.com',
     contextWindow: 200000,
     capabilities: ['chat', 'analysis', 'reasoning', 'code', 'tool_use', 'long_context'],
     defaultParams: {
@@ -160,7 +175,7 @@ export const MODEL_CONFIGS = {
   'qwen-plus': {
     model: 'Qwen/Qwen2.5-72B-Instruct',
     provider: 'siliconflow',
-    baseURL: 'https://api.siliconflow.cn/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
     contextWindow: 32768,
     capabilities: ['chat', 'analysis', 'reasoning', 'code', 'translation'],
     defaultParams: {
@@ -176,7 +191,7 @@ export const MODEL_CONFIGS = {
   'glm-4v': {
     model: 'THUDM/GLM-4.1V-9B-Thinking',
     provider: 'siliconflow',
-    baseURL: 'https://api.siliconflow.cn/v1',
+    baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
     contextWindow: 32768,
     capabilities: ['chat', 'vision', 'analysis', 'reasoning'],
     defaultParams: {
@@ -215,6 +230,16 @@ export const ROUTE_CONFIGS = [
     overrideParams: {
       temperature: 0.1,
       max_tokens: 512,
+    },
+  },
+  {
+    taskType: 'summarization',
+    description: '文本摘要、记忆抽象、矛盾检测',
+    primaryModel: 'qwen2.5-7b',
+    fallbackModels: ['glm-4-flash', 'gpt-4o-mini'],
+    overrideParams: {
+      temperature: 0.1,
+      max_tokens: 256,
     },
   },
   {
@@ -307,9 +332,9 @@ export const AI_CONFIG = {
    * 注意：必须通过环境变量设置，禁止硬编码
    */
   apiKeys: {
-    openai: getEnvVar('VITE_OPENAI_API_KEY', '') || getEnvVar('VITE_DEEPSEEK_API_KEY', ''),
-    anthropic: getEnvVar('VITE_ANTHROPIC_API_KEY', ''),
-    siliconflow: getEnvVar('VITE_SILICONFLOW_API_KEY', ''),
+    openai: import.meta.env.PROD ? 'backend-proxy' : (getEnvVar('VITE_OPENAI_API_KEY', '') || getEnvVar('VITE_DEEPSEEK_API_KEY', '')),
+    anthropic: import.meta.env.PROD ? 'backend-proxy' : getEnvVar('VITE_ANTHROPIC_API_KEY', ''),
+    siliconflow: import.meta.env.PROD ? 'backend-proxy' : getEnvVar('VITE_SILICONFLOW_API_KEY', ''),
   },
 
   /**

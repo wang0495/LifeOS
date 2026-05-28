@@ -14,6 +14,7 @@
  */
 
 import { Message } from '../ai/SOPAgentLoop';
+import { getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem, clearLocalStorage } from '../../services/storageService';
 
 // ============================================================================
 // 一、枚举与类型定义
@@ -214,7 +215,7 @@ export interface SummaryStore {
 export class BrowserSummaryStore implements SummaryStore {
   get(key: string): string | null {
     try {
-      return localStorage.getItem(key);
+      return getLocalStorageItem<string | null>(key, null);
     } catch {
       return null;
     }
@@ -222,7 +223,7 @@ export class BrowserSummaryStore implements SummaryStore {
 
   set(key: string, value: string): void {
     try {
-      localStorage.setItem(key, value);
+      setLocalStorageItem(key, value);
     } catch (e) {
       console.warn('[ContextManager] LocalStorage 写入失败:', e);
     }
@@ -230,7 +231,7 @@ export class BrowserSummaryStore implements SummaryStore {
 
   remove(key: string): void {
     try {
-      localStorage.removeItem(key);
+      removeLocalStorageItem(key);
     } catch {
       // 忽略删除失败
     }
@@ -238,7 +239,7 @@ export class BrowserSummaryStore implements SummaryStore {
 
   clear(): void {
     try {
-      localStorage.clear();
+      clearLocalStorage();
     } catch {
       // 忽略清理失败
     }

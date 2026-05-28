@@ -402,39 +402,6 @@ export interface HistoricalDocument {
   relatedPeople: string[];
 }
 
-// 课时管理系统相关类型
-export interface Course {
-  id: string;
-  name: string;
-  totalHours: number;
-  usedHours: number;
-  remainingHours: number;
-  status: 'not-started' | 'in-progress' | 'completed';
-  price: number;
-  externalLink: string;
-  createdAt: number;
-  updatedAt: number;
-  teachingPlanId?: string; // 关联的教学计划ID
-  classProgressIds: string[]; // 关联的班级进度ID列表
-}
-
-export interface CourseAttendance {
-  id: string;
-  courseId: string;
-  date: number;
-  attendance: 'present' | 'absent' | 'late';
-  hoursUsed: number;
-  notes: string;
-}
-
-export interface ExtraCourseHour {
-  id: string;
-  courseId: string;
-  date: number;
-  hours: number;
-  notes: string;
-}
-
 // 多年日记系统相关类型
 export interface DiaryEntry {
   id: string;
@@ -494,23 +461,6 @@ export interface SettingItem {
   notes: string;
   createdAt: number;
   updatedAt: number;
-}
-
-// 课程进度管理系统相关类型
-export interface TeachingPlan {
-  id: string;
-  course: string; // format: [编号]_[课程名称]
-  courseId?: string; // 关联的课程ID
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface ClassProgress {
-  id: string;
-  classId: string; // format: N.[序号]
-  progress: string; // course identifier with resource link
-  teachingPlanId?: string; // 关联的教学计划ID
-  lastUpdated: number;
 }
 
 // SCAI Habit Tracking System 相关类型

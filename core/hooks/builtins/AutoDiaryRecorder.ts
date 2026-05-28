@@ -356,6 +356,7 @@ async function handleAutoDiaryRecord(
       id: diaryId,
       date: dateStr,
       isToday: false, // 由前端组件实时计算
+      hasDiary: true,
       diaryList: existingEntry?.diaryList || '',
       timeDesign: existingEntry?.timeDesign || '',
       fullDate: fullDateStr,

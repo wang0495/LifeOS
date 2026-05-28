@@ -1,4 +1,8 @@
-// 认证工具函数
+// 认证工具函数 — 使用 jsonwebtoken + bcryptjs
+
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import { JWT_CONFIG } from '../config';
 
 // 生成UUID的辅助函数
 const generateUUID = (): string => {
@@ -8,115 +12,75 @@ const generateUUID = (): string => {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
 };
 
-// 哈希密码
+// 哈希密码（bcrypt 自动生成随机 salt）
 const hashPassword = async (password: string): Promise<string> => {
-  // 使用SubtleCrypto API进行密码哈希
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password);
-  const salt = encoder.encode('your-salt-here'); // 实际应用中应使用随机盐
-  
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    salt,
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits', 'deriveKey']
-  );
-  
-  const key = await crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt,
-      iterations: 100000,
-      hash: 'SHA-256'
-    },
-    keyMaterial,
-    { name: 'HMAC', hash: 'SHA-256', length: 256 },
-    false,
-    ['sign', 'verify']
-  );
-  
-  const signature = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    data
-  );
-  
-  return Array.from(new Uint8Array(signature))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
+  return bcrypt.hash(password, 10);
 };
 
 // 验证密码
 const verifyPassword = async (password: string, hash: string): Promise<boolean> => {
-  const hashedPassword = await hashPassword(password);
-  return hashedPassword === hash;
+  return bcrypt.compare(password, hash);
 };
 
-// JWT配置
-const JWT_CONFIG = {
-  secret: 'your-secret-key-here',
-  expiresIn: 30 * 24 * 60 * 60 * 1000, // 30天
+// 旧的 PBKDF2 验证（用于密码迁移过渡期）
+const verifyLegacyPassword = async (password: string, hash: string): Promise<boolean> => {
+  try {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(password);
+    const salt = encoder.encode('your-salt-here');
+
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw', salt, { name: 'PBKDF2' }, false, ['deriveBits', 'deriveKey']
+    );
+
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      keyMaterial,
+      { name: 'HMAC', hash: 'SHA-256', length: 256 },
+      false,
+      ['sign', 'verify']
+    );
+
+    const signature = await crypto.subtle.sign('HMAC', key, data);
+    const computedHash = Array.from(new Uint8Array(signature))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+
+    return computedHash === hash;
+  } catch {
+    return false;
+  }
+};
+
+// 先尝试 bcrypt，失败后尝试旧 PBKDF2（密码迁移用）
+const verifyPasswordWithMigration = async (
+  password: string, hash: string
+): Promise<{ valid: boolean; needsRehash: boolean }> => {
+  // 先尝试 bcrypt
+  if (await bcrypt.compare(password, hash)) {
+    return { valid: true, needsRehash: false };
+  }
+  // 再尝试旧 PBKDF2
+  if (await verifyLegacyPassword(password, hash)) {
+    return { valid: true, needsRehash: true };
+  }
+  return { valid: false, needsRehash: false };
 };
 
 // 生成JWT令牌
-const generateToken = (userId: string, username: string, roles: string[]): string => {
-  const payload = {
-    userId,
-    username,
-    roles,
-    exp: Math.floor((Date.now() + JWT_CONFIG.expiresIn) / 1000)
-  };
-  
-  // 简单的JWT生成实现
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payloadStr = btoa(JSON.stringify(payload));
-  
-  // 使用简单的字符串哈希代替crypto.subtle.digestSync
-  const toHash = `${header}.${payloadStr}.${JWT_CONFIG.secret}`;
-  let hash = 0;
-  for (let i = 0; i < toHash.length; i++) {
-    const char = toHash.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  const signature = btoa(
-    Math.abs(hash).toString(16).padStart(32, '0')
+const generateToken = (userId: string, username: string, roles: string[] = []): string => {
+  return jwt.sign(
+    { userId, username, roles },
+    JWT_CONFIG.secret,
+    { expiresIn: '30d' }
   );
-  
-  return `${header}.${payloadStr}.${signature}`;
 };
 
 // 验证JWT令牌
-const verifyToken = (token: string): any | null => {
+const verifyToken = (token: string): { userId: string; username: string; roles: string[] } | null => {
   try {
-    const [header, payloadStr, signature] = token.split('.');
-    const payload = JSON.parse(atob(payloadStr));
-    
-    // 检查令牌是否过期
-    if (payload.exp * 1000 < Date.now()) {
-      return null;
-    }
-    
-    // 验证签名
-    const toHash = `${header}.${payloadStr}.${JWT_CONFIG.secret}`;
-    let hash = 0;
-    for (let i = 0; i < toHash.length; i++) {
-      const char = toHash.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash;
-    }
-    const expectedSignature = btoa(
-      Math.abs(hash).toString(16).padStart(32, '0')
-    );
-    
-    if (signature !== expectedSignature) {
-      return null;
-    }
-    
-    return payload;
-  } catch (error) {
-    console.error('令牌验证失败:', error);
+    return jwt.verify(token, JWT_CONFIG.secret) as { userId: string; username: string; roles: string[] };
+  } catch {
     return null;
   }
 };
@@ -125,6 +89,7 @@ export {
   generateUUID,
   hashPassword,
   verifyPassword,
+  verifyPasswordWithMigration,
   generateToken,
   verifyToken
 };

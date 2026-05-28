@@ -9,6 +9,7 @@ import logsRoutes from './routes/logs';
 import monitorRoutes from './routes/monitor';
 import clearDatabaseRoutes from './routes/clearDatabase';
 import siliconflowRoutes from './routes/siliconflow';
+import websearchRoutes from './routes/websearch';
 import { apiLogger } from './middleware/apiLogger';
 import { notFoundMiddleware, errorMiddleware } from './middleware/error.middleware';
 import { successResponse } from './utils/response.utils';
@@ -42,6 +43,7 @@ app.use(`${API_PREFIX}/logs`, logsRoutes);
 app.use(`${API_PREFIX}/monitor`, monitorRoutes);
 app.use(`${API_PREFIX}/database`, clearDatabaseRoutes);
 app.use(`${API_PREFIX}/siliconflow`, siliconflowRoutes);
+app.use(`${API_PREFIX}/websearch`, websearchRoutes);
 
 // 健康检查路由
 app.get('/health', (req, res) => {

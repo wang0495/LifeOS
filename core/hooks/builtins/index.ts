@@ -26,6 +26,11 @@ export {
   getBackupStats
 } from './DataBackupGuard';
 
+// 内部 import 用于 registerAllBuiltinHooks
+import { registerAutoHabitTrackerHook } from './AutoHabitTracker';
+import { registerAutoDiaryRecorderHook } from './AutoDiaryRecorder';
+import { registerDataBackupGuardHook } from './DataBackupGuard';
+
 /**
  * 注册所有内置 Hook
  *

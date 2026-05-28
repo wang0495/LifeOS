@@ -4,6 +4,7 @@
  */
 
 import { EventEmitter } from '../../utils/EventEmitter.js';
+import { getLocalStorageItem } from '../../services/storageService';
 
 export type Scene =
   | 'tasks'
@@ -371,8 +372,7 @@ export class SceneAwareAI extends EventEmitter {
   private async loadTasksData(): Promise<any> {
     try {
       // 从localStorage加载任务数据
-      const tasksData = localStorage.getItem('sop-tasks');
-      const tasks = tasksData ? JSON.parse(tasksData) : [];
+      const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
       // 计算统计信息
       const stats = {
@@ -396,8 +396,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadCalendarData(): Promise<any> {
     try {
-      const eventsData = localStorage.getItem('sop-calendar-events');
-      const events = eventsData ? JSON.parse(eventsData) : [];
+      const events = getLocalStorageItem<any[]>('sop-calendar-events', []);
 
       // 获取今日和即将到来的事件
       const today = new Date();
@@ -420,8 +419,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadHabitsData(): Promise<any> {
     try {
-      const habitsData = localStorage.getItem('sop-habits');
-      const habits = habitsData ? JSON.parse(habitsData) : [];
+      const habits = getLocalStorageItem<any[]>('sop-habits', []);
 
       // 计算习惯完成情况
       const today = new Date().toISOString().split('T')[0];
@@ -439,8 +437,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadFinanceData(): Promise<any> {
     try {
-      const financeData = localStorage.getItem('sop-finance');
-      const finance = financeData ? JSON.parse(financeData) : { transactions: [], budget: {} };
+      const finance = getLocalStorageItem<any>('sop-finance', { transactions: [], budget: {} });
 
       // 计算本月收支
       const now = new Date();
@@ -472,8 +469,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadLearningData(): Promise<any> {
     try {
-      const coursesData = localStorage.getItem('sop-courses');
-      const courses = coursesData ? JSON.parse(coursesData) : [];
+      const courses = getLocalStorageItem<any[]>('sop-courses', []);
 
       console.log(`📊 [场景数据] 加载学习数据: ${courses.length} 个课程`);
       return { courses };
@@ -485,8 +481,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadHealthData(): Promise<any> {
     try {
-      const healthData = localStorage.getItem('sop-health');
-      const health = healthData ? JSON.parse(healthData) : { records: [], goals: {} };
+      const health = getLocalStorageItem<any>('sop-health', { records: [], goals: {} });
 
       console.log(`📊 [场景数据] 加载健康数据: ${health.records.length} 条记录`);
       return health;
@@ -498,8 +493,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadSocialData(): Promise<any> {
     try {
-      const socialData = localStorage.getItem('sop-social');
-      const social = socialData ? JSON.parse(socialData) : { contacts: [], interactions: [] };
+      const social = getLocalStorageItem<any>('sop-social', { contacts: [], interactions: [] });
 
       console.log(`📊 [场景数据] 加载社交数据: ${social.contacts.length} 个联系人`);
       return social;
@@ -511,8 +505,7 @@ export class SceneAwareAI extends EventEmitter {
 
   private async loadDiaryData(): Promise<any> {
     try {
-      const diaryData = localStorage.getItem('sop-diary');
-      const entries = diaryData ? JSON.parse(diaryData) : [];
+      const entries = getLocalStorageItem<any[]>('sop-diary', []);
 
       console.log(`📊 [场景数据] 加载日记数据: ${entries.length} 篇日记`);
       return { entries };

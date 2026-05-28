@@ -93,7 +93,6 @@ export class DataContextManager {
       tasksCompleted: userData.stats.completedTasks,
       totalTasks: userData.stats.totalTasks,
       pomodorosCompleted: userData.stats.completedPomodoros,
-      activeCourses: userData.stats.activeCourses,
       // 添加更多用户画像信息
       taskCompletionRate: userData.stats.totalTasks > 0 
         ? userData.stats.completedTasks / userData.stats.totalTasks 
@@ -178,7 +177,6 @@ export class DataContextManager {
         tasks: userData.tasks.length,
         completedTasks: userData.stats.completedTasks,
         pomodoros: userData.pomodoroSessions.length,
-        courses: userData.courses.length,
         events: userData.calendarEvents.length
       },
       
@@ -258,10 +256,7 @@ export class DataContextManager {
    * 获取活跃课程
    */
   private getActiveCourses(): any[] {
-    const userData = this.unifiedDataService.getData();
-    
-    // 返回所有活跃课程
-    return userData.courses.filter(course => course.status === 'in-progress');
+    return [];
   }
 
   /**

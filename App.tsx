@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import './App.css';
 
@@ -35,11 +35,33 @@ import { habitTools } from './core/ai/Tools/HabitTools';
 import { readingTools } from './core/ai/Tools/ReadingTools';
 import { knowledgeTools } from './core/ai/Tools/KnowledgeTools';
 import { reminderTools } from './core/ai/Tools/ReminderTools';
+import { POMODORO_TOOLS } from './core/ai/Tools/PomodoroTools';
 
 // LifeOS
 import CanvasPage from './pages/CanvasPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
 import LoadingScreen from './components/layout/LoadingScreen';
 import { hotkeyService } from './core/HotkeyService';
+import { useAuth } from './auth/useAuth';
+import { registerAllBuiltinHooks } from './core/hooks/builtins';
+import { WorkflowEngine, createMorningBriefingWorkflow, createTaskCalendarLinkWorkflow, createTaskCompleteCleanupWorkflow, createTaskDeleteCleanupWorkflow, createEmotionReminderWorkflow } from './core/workflow';
+
+// 认证守卫：未登录跳转登录页
+const RequireAuth: React.FC = () => {
+  const { state } = useAuth();
+  const location = useLocation();
+
+  if (state.isLoading) {
+    return <LoadingScreen systemStatus={{ intelligenceSystem: false, microservices: false, aiIntegration: false, smartReminders: false, nlp: false, mlPredictions: false }} />;
+  }
+
+  if (!state.isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  return <Outlet />;
+};
 
 const LingxiInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const lingxiCtx = useLingxi();
@@ -60,6 +82,9 @@ const LingxiInitializer: React.FC<{ children: React.ReactNode }> = ({ children }
     registry.registerBatch(readingTools);
     registry.registerBatch(knowledgeTools);
     registry.registerBatch(reminderTools);
+    registry.registerBatch(POMODORO_TOOLS);
+    // 延迟注册 SkillTool（打破循环依赖）
+    registry.registerSkillTool().catch((e: any) => console.warn('[LingxiInitializer] SkillTool注册失败:', e));
     console.log(`[LingxiInitializer] 已注册 ${registry.getToolCount()} 个工具`);
   }, [lingxiCtx]);
   return <>{children}</>;
@@ -69,6 +94,10 @@ const AppContent: React.FC = () => {
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
+    // 全局错误处理器引用，确保 cleanup 能移除
+    let handleError: ((event: ErrorEvent) => void) | null = null;
+    let handleUnhandledRejection: ((event: PromiseRejectionEvent) => void) | null = null;
+
     const init = async () => {
       try {
         const errorHandler = new ErrorHandler();
@@ -97,14 +126,30 @@ const AppContent: React.FC = () => {
         serviceRegistry.register('intelligenceSystem', intelligenceSystem, { singleton: true });
 
         // 全局错误处理
-        window.addEventListener('error', (event) => errorHandler.handle(event.error, { source: 'window' }));
-        window.addEventListener('unhandledrejection', (event) => errorHandler.handle(event.reason, { source: 'promise' }));
+        handleError = (event: ErrorEvent) => errorHandler.handle(event.error, { source: 'window' });
+        handleUnhandledRejection = (event: PromiseRejectionEvent) => errorHandler.handle(event.reason, { source: 'promise' });
+        window.addEventListener('error', handleError);
+        window.addEventListener('unhandledrejection', handleUnhandledRejection);
 
         (window as any).sopSystem = { serviceRegistry, intelligenceSystem, eventBus, configManager, dataStore: dataStoreCenter };
 
         hotkeyService.initialize();
         emotionToDiarySync.initialize();
         syncService.startAutoSync(5 * 60 * 1000);
+
+        // 注册内置 Hook（自动习惯追踪 + 自动日记 + 数据备份守卫）
+        try { registerAllBuiltinHooks(); } catch (e) { console.warn('[Init] 内置Hook注册失败:', e); }
+
+        // 初始化工作流引擎 + 注册内置工作流
+        try {
+          const wfEngine = WorkflowEngine.getInstance();
+          wfEngine.registerWorkflow(createMorningBriefingWorkflow());
+          wfEngine.registerWorkflow(createTaskCalendarLinkWorkflow());
+          wfEngine.registerWorkflow(createTaskCompleteCleanupWorkflow());
+          wfEngine.registerWorkflow(createTaskDeleteCleanupWorkflow());
+          wfEngine.registerWorkflow(createEmotionReminderWorkflow());
+          await wfEngine.initialize();
+        } catch (e) { console.warn('[Init] WorkflowEngine初始化失败:', e); }
 
         setIsInitialized(true);
         console.log('[Init] LifeOS 就绪');
@@ -118,6 +163,8 @@ const AppContent: React.FC = () => {
     return () => {
       (window as any).sopSystem?.intelligenceSystem?.destroy();
       hotkeyService.cleanup();
+      if (handleError) window.removeEventListener('error', handleError);
+      if (handleUnhandledRejection) window.removeEventListener('unhandledrejection', handleUnhandledRejection);
     };
   }, []);
 
@@ -127,9 +174,12 @@ const AppContent: React.FC = () => {
     <div className="app-container">
       <Toaster position="top-right" />
       <Routes>
-        <Route path="/" element={<Navigate to="/lifeos" replace />} />
-        <Route path="/lifeos" element={<CanvasPage />} />
-        {/* 旧路径兼容重定向 */}
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<Navigate to="/lifeos" replace />} />
+          <Route path="/lifeos" element={<CanvasPage />} />
+        </Route>
         <Route path="*" element={<Navigate to="/lifeos" replace />} />
       </Routes>
     </div>

@@ -5,9 +5,10 @@ import { saveData, getData, getAllData, removeData, setLocalStorageItem, getLoca
 import { BaseDataItem } from '../core/data/types';
 import { UnifiedDataService } from '../core/unified/UnifiedDataService';
 import { dataManager } from '../core/data/DataManager';
+import { wsSyncClient } from './wsSyncClient';
 
 // API基础URL
-const API_BASE_URL = 'http://localhost:3030/api';
+const API_BASE_URL = '/lifeos/api';
 
 // 同步状态类型
 export type SyncStatus = 'idle' | 'syncing' | 'success' | 'error' | 'conflict';
@@ -82,6 +83,10 @@ export class SyncService {
   private syncListeners: Array<(status: SyncStatus, result?: SyncResult) => void> = [];
   // 添加缓存机制，减少重复的API调用和数据处理
   private cache: Map<string, CacheItem> = new Map();
+  // 缓存清理定时器引用
+  private cacheCleanupTimer: ReturnType<typeof setInterval> | null = null;
+  // 防抖定时器引用
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 构造函数，初始化上次同步时间戳
   constructor() {
@@ -97,7 +102,7 @@ export class SyncService {
   // 设置缓存清理定时器
   private setupCacheCleanup(): void {
     // 每10分钟清理一次过期缓存
-    setInterval(() => {
+    this.cacheCleanupTimer = setInterval(() => {
       this.cleanupCache();
     }, 10 * 60 * 1000);
   }
@@ -210,6 +215,17 @@ export class SyncService {
     }
   }
 
+  // 防抖触发同步（500ms 内多次数据变更只触发一次同步）
+  private debouncedSync(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+    }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      this.syncData();
+    }, 500);
+  }
+
   // 设置数据变更监听器
   private setupDataChangeListeners(): void {
     try {
@@ -217,81 +233,57 @@ export class SyncService {
       dataManager.on('dataChanged', (event: any) => {
         console.log(`📝 [数据变更事件] 收到数据变更事件:`, event);
         if (event.operation === 'delete') {
-          // 处理删除操作
           let storageKey = event.storageKey;
-          // 如果没有直接提供storageKey，尝试从事件中推导
           if (!storageKey && event.type) {
-            // 根据数据类型推导存储键
             const typeToKeyMap: Record<string, string> = {
               'task': 'sop-tasks',
               'calendar': 'sop-calendar-events',
-              'pomodoro': 'sop-pomodoro-sessions',
-              'course': 'sop-courses'
+              'pomodoro': 'sop-pomodoro-sessions'
             };
             storageKey = typeToKeyMap[event.type] || `sop-${event.type}s`;
           }
           if (storageKey) {
-            console.log(`📝 [数据变更事件] 检测到删除操作，添加到删除键列表: ${storageKey}`);
             this.deletedKeys.add(storageKey);
             this.saveDeletedKeys();
           }
         }
-        // 对于创建和更新操作，如果配置了数据变更时自动同步，则触发同步
         if (this.syncConfig.syncOnDataChange) {
-          console.log(`📝 [数据变更事件] 自动同步已开启，触发同步`);
-          // 使用setTimeout避免同步操作阻塞事件处理
-          setTimeout(() => {
-            this.syncData();
-          }, 0);
+          this.debouncedSync();
         }
       });
-      
-      // 监听数据删除事件 - 确保删除操作被正确处理
+
+      // 监听数据删除事件
       dataManager.on('dataDeleted', (event: any) => {
         console.log(`📝 [数据删除事件] 收到数据删除事件:`, event);
         let storageKey = event.storageKey;
-        // 如果没有直接提供storageKey，尝试从事件中推导
         if (!storageKey && event.type) {
           const typeToKeyMap: Record<string, string> = {
             'task': 'sop-tasks',
             'calendar': 'sop-calendar-events',
-            'pomodoro': 'sop-pomodoro-sessions',
-            'course': 'sop-courses'
+            'pomodoro': 'sop-pomodoro-sessions'
           };
           storageKey = typeToKeyMap[event.type] || `sop-${event.type}s`;
         }
         if (storageKey) {
-          console.log(`📝 [数据删除事件] 检测到删除操作，添加到删除键列表: ${storageKey}`);
           this.deletedKeys.add(storageKey);
           this.saveDeletedKeys();
-          // 如果配置了数据变更时自动同步，则触发同步
-          if (this.syncConfig.syncOnDataChange) {
-            console.log(`📝 [数据删除事件] 自动同步已开启，触发同步`);
-            setTimeout(() => {
-              this.syncData();
-            }, 0);
-          }
+        }
+        if (this.syncConfig.syncOnDataChange) {
+          this.debouncedSync();
         }
       });
       
-      // 监听数据创建和更新事件，确保所有数据变更都被捕获
       dataManager.on('dataCreated', (event: any) => {
         console.log(`📝 [数据创建事件] 收到数据创建事件:`, event);
         if (this.syncConfig.syncOnDataChange) {
-          console.log(`📝 [数据创建事件] 自动同步已开启，触发同步`);
-          setTimeout(() => {
-            this.syncData();
-          }, 0);
+          this.debouncedSync();
         }
       });
       
       dataManager.on('dataUpdated', (event: any) => {
         console.log(`📝 [数据更新事件] 收到数据更新事件:`, event);
         if (this.syncConfig.syncOnDataChange) {
-          console.log(`📝 [数据更新事件] 自动同步已开启，触发同步`);
-          setTimeout(() => {
-            this.syncData();
-          }, 0);
+          this.debouncedSync();
         }
       });
       
@@ -376,18 +368,8 @@ export class SyncService {
       await this.retryWithExponentialBackoff(async () => {
         const session = sessionManager.getSession();
         if (!session) {
-          console.log('📝 [同步信息] 未登录，尝试使用默认会话进行数据同步');
-          // 未登录时，创建一个默认会话，允许进行数据同步测试
-          // 这是临时解决方案，用于测试数据同步功能
-          const defaultSession = {
-            token: 'default-test-token',
-            refreshToken: 'default-test-refresh-token',
-            expiresAt: Date.now() + 3600 * 1000, // 1小时过期
-            userId: 'test-user'
-          };
-          // 保存默认会话到sessionManager
-          sessionManager.saveSession(defaultSession);
-          console.log('📝 [同步信息] 默认会话已创建，继续进行数据同步');
+          console.log('📝 [同步信息] 未登录，跳过数据同步');
+          return;
         }
 
         // 如果是首次同步，获取所有数据；否则，使用增量同步
@@ -623,18 +605,8 @@ export class SyncService {
       await this.retryWithExponentialBackoff(async () => {
         const session = sessionManager.getSession();
         if (!session) {
-          console.log('📝 [同步信息] 未登录，尝试使用默认会话进行数据同步');
-          // 未登录时，创建一个默认会话，允许进行数据同步测试
-          // 这是临时解决方案，用于测试数据同步功能
-          const defaultSession = {
-            token: 'default-test-token',
-            refreshToken: 'default-test-refresh-token',
-            expiresAt: Date.now() + 3600 * 1000, // 1小时过期
-            userId: 'test-user'
-          };
-          // 保存默认会话到sessionManager
-          sessionManager.saveSession(defaultSession);
-          console.log('📝 [同步信息] 默认会话已创建，继续进行数据同步');
+          console.log('📝 [同步信息] 未登录，跳过数据同步');
+          return;
         }
 
         // 获取本地所有数据
@@ -655,8 +627,7 @@ export class SyncService {
             const keyMappings = [
               { unifiedKey: 'tasks', localKey: 'sop-tasks' },
               { unifiedKey: 'calendarEvents', localKey: 'sop-calendar-events' },
-              { unifiedKey: 'pomodoroSessions', localKey: 'sop-pomodoro-sessions' },
-              { unifiedKey: 'courses', localKey: 'sop-courses' }
+              { unifiedKey: 'pomodoroSessions', localKey: 'sop-pomodoro-sessions' }
             ];
             
             // 总是使用UnifiedDataService的数据，确保最新数据被同步
@@ -786,6 +757,20 @@ export class SyncService {
 
   // 双向同步数据
   async syncData(): Promise<SyncResult> {
+    // 未登录时跳过同步
+    const session = sessionManager.getSession();
+    if (!session) {
+      return {
+        success: true,
+        syncedItems: 0,
+        updatedItems: 0,
+        conflictItems: 0,
+        failedItems: 0,
+        message: '未登录，跳过同步',
+        timestamp: Date.now()
+      };
+    }
+
     this.syncStats.totalSyncs++;
     
     // 检查是否正在同步，防止并发同步
@@ -1155,6 +1140,11 @@ export class SyncService {
     }
   }
 
+  // WS 活跃时的轮询兜底间隔（5 分钟）
+  private static WS_ACTIVE_INTERVAL = 5 * 60 * 1000;
+  // WS 断开时的轮询间隔（60 秒）
+  private static WS_DOWN_INTERVAL = 60 * 1000;
+
   // 启动自动同步
   startAutoSync(interval: number = 60 * 1000): void {
     // 清除现有的同步间隔
@@ -1162,12 +1152,36 @@ export class SyncService {
       clearInterval(this.syncInterval);
     }
 
-    // 设置新的同步间隔
+    // 启动 WebSocket 实时同步
+    const session = sessionManager.getSession();
+    if (session?.token) {
+      // 登录后立即从服务器拉取一次数据，避免空本地数据覆盖服务器
+      this.syncFromServer().catch(e => console.warn("[同步] 初始拉取失败:", e.message));
+      wsSyncClient.connect(session.token);
+    }
+
+    // 设置轮询间隔（WS 连接后会在 connect 事件中拉长间隔）
+    const effectiveInterval = wsSyncClient.connected
+      ? SyncService.WS_ACTIVE_INTERVAL
+      : interval;
     this.syncInterval = window.setInterval(() => {
       this.syncData();
-    }, interval);
+    }, effectiveInterval);
 
-    console.debug(`自动同步已启动，间隔: ${interval}ms`);
+    console.debug(`自动同步已启动，间隔: ${effectiveInterval}ms, WS: ${wsSyncClient.connected ? '已连接' : '未连接'}`);
+  }
+
+  // WS 状态变化时动态调整轮询间隔
+  adjustPollingForWS(wsConnected: boolean): void {
+    if (!this.syncInterval) return; // 未启动自动同步则忽略
+    const newInterval = wsConnected
+      ? SyncService.WS_ACTIVE_INTERVAL
+      : SyncService.WS_DOWN_INTERVAL;
+    clearInterval(this.syncInterval);
+    this.syncInterval = window.setInterval(() => {
+      this.syncData();
+    }, newInterval);
+    console.debug(`轮询间隔已调整: ${newInterval}ms (WS ${wsConnected ? '已连接' : '已断开'})`);
   }
 
   // 停止自动同步
@@ -1176,6 +1190,16 @@ export class SyncService {
       clearInterval(this.syncInterval);
       this.syncInterval = null;
       console.debug('自动同步已停止');
+    }
+    // 断开 WebSocket
+    wsSyncClient.disconnect();
+    if (this.cacheCleanupTimer) {
+      clearInterval(this.cacheCleanupTimer);
+      this.cacheCleanupTimer = null;
+    }
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
     }
   }
 

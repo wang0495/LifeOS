@@ -29,7 +29,9 @@ export enum ToolCategory {
   /** 阅读管理 */
   Reading = 'reading',
   /** 知识库管理 */
-  Knowledge = 'knowledge'
+  Knowledge = 'knowledge',
+  /** 网页搜索 */
+  Search = 'search'
 }
 
 /**

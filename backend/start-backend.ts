@@ -2,8 +2,8 @@
 
 // 后端启动脚本
 import { createServer } from 'http';
-import app from './src/server/index.ts';
-import { PORT } from './src/server/config.ts';
+import app from './src/index.ts';
+import { PORT } from './src/config.ts';
 
 const server = createServer(app);
 

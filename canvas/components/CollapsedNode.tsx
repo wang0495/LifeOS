@@ -37,7 +37,6 @@ function getNodeSummary(nodeId: NodeId): { line1: string; line2: string; progres
     lifemap: { line1: '3 个目标', line2: '最近里程碑: 上周', progress: 0.45 },
     futureletter: { line1: '2 封待开启', line2: '最近一封: 下月', progress: 0.2 },
     learning: { line1: '5 个任务', line2: '本周完成 3 个', progress: 0.6 },
-    course: { line1: '今日 2 节课', line2: '本周 8 节', progress: 0.25 },
     happy: { line1: '今日 3 件', line2: '累计 47 件', progress: 0.7 },
     recipe: { line1: '收藏 12 个', line2: '最近: 番茄炒蛋', progress: 0.5 },
     inbox: { line1: '5 条速记', line2: '今日新增 2 条', progress: 0.4 },

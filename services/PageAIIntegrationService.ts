@@ -40,9 +40,6 @@ export type PageType =
   | 'habit-tracking' // 习惯跟踪页面
   | 'habit-goal' // 习惯目标页面
   | 'habit-goals' // 习惯目标页面
-  | 'course' // 课程管理页面
-  | 'course-management' // 课程管理页面
-  | 'unified-course-management' // 统一课程管理页面
   | 'creative-project' // 创意项目页面
   | 'creative-projects' // 创意项目页面
   | 'creative-idea' // 创意想法页面
@@ -422,11 +419,6 @@ export class PageAIIntegrationService {
       case 'habit-goal':
       case 'habit-goals':
         return 'productivity-coach';
-      // 课程相关页面
-      case 'course':
-      case 'course-management':
-      case 'unified-course-management':
-        return 'productivity-coach';
       // 创意相关页面
       case 'creative-project':
       case 'creative-projects':
@@ -526,12 +518,6 @@ export class PageAIIntegrationService {
       case 'habit-goal':
       case 'habit-goals':
         formattedData = this.formatHabitData(data);
-        break;
-      // 课程相关页面
-      case 'course':
-      case 'course-management':
-      case 'unified-course-management':
-        formattedData = this.formatCourseData(data);
         break;
       // 创意相关页面
       case 'creative-project':
@@ -1173,25 +1159,7 @@ export class PageAIIntegrationService {
     
     return formatted;
   }
-  
-  // 格式化课程数据
-  private formatCourseData(data: any): string {
-    const { courses, stats } = data || {};
-    
-    let formatted = '课程管理数据：\n';
-    
-    if (stats) {
-      formatted += `- 总课程数：${stats.total || 0}门\n`;
-      formatted += `- 已完成课程数：${stats.completed || 0}门\n`;
-      formatted += `- 进行中课程数：${stats.inProgress || 0}门\n`;
-      formatted += `- 课程完成率：${stats.completionRate || 0}%\n`;
-    } else {
-      formatted += `- 总课程数：${Array.isArray(courses) ? courses.length : 0}门\n`;
-    }
-    
-    return formatted;
-  }
-  
+
   // 格式化创意数据
   private formatCreativeData(data: any): string {
     const { projects, ideas, stats } = data || {};
@@ -1937,11 +1905,6 @@ export class PageAIIntegrationService {
       case 'habit-goal':
       case 'habit-goals':
         return '习惯管理';
-      // 课程相关页面
-      case 'course':
-      case 'course-management':
-      case 'unified-course-management':
-        return '课程管理';
       // 创意相关页面
       case 'creative-project':
       case 'creative-projects':

@@ -12,64 +12,6 @@ interface BaseItem {
   userId: string;
 }
 
-// 课程状态类型
-type CourseStatus = 'not-started' | 'in-progress' | 'completed';
-
-// 出勤类型
-type AttendanceType = 'present' | 'absent' | 'late';
-
-// 课程模型
-interface Course {
-  id: string;
-  name: string;
-  totalHours: number;
-  usedHours: number;
-  remainingHours: number;
-  status: CourseStatus;
-  price: number;
-  externalLink: string;
-  teachingPlanId?: string;
-  classProgressIds: string[];
-  createdAt: number;
-  updatedAt: number;
-}
-
-// 课程出勤记录模型
-interface CourseAttendance {
-  id: string;
-  courseId: string;
-  date: number;
-  attendance: AttendanceType;
-  hoursUsed: number;
-  notes: string;
-}
-
-// 额外课时模型
-interface ExtraCourseHour {
-  id: string;
-  courseId: string;
-  date: number;
-  hours: number;
-  notes: string;
-}
-
-// 教学计划模型
-interface TeachingPlan {
-  id: string;
-  course: string;
-  courseId?: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-// 班级进度模型
-interface ClassProgress {
-  id: string;
-  classId: string;
-  progress: string;
-  lastUpdated: number;
-}
-
 // 任务优先级类型
 type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -85,7 +27,7 @@ interface Task extends BaseItem {
   estimatedTime: number; // 分钟
   actualTime: number; // 分钟
   completedAt: string | null;
-  
+
   // 日历相关字段
   isCalendarEvent?: boolean;
   startDate?: string;
@@ -96,22 +38,22 @@ interface Task extends BaseItem {
   attendees?: string[];
   reminderMinutes?: number;
   recurrence?: RecurrenceRule;
-  
+
   // 层级结构字段
   parentId: string | null;
   isExpanded: boolean;
   level: number;
   progress: number;
   subtasks: Task[];
-  
+
   // 番茄钟相关字段
   pomodoros: number; // 完成的番茄钟数量
   projectId: string | null;
-  
+
   // 提醒设置
   reminders: Array<{ id: string; minutes: number; enabled: boolean }>;
   repeat: string | null;
-  
+
   // 今日任务标记
   isToday?: boolean;
 }
@@ -218,10 +160,6 @@ interface UnifiedData {
   calendarEvents: CalendarEvent[];
   pomodoroSessions: PomodoroSession[];
   pomodoroSettings: PomodoroSettings;
-  // 课程管理相关数据
-  courses: Course[];
-  attendances: CourseAttendance[];
-  extraHours: ExtraCourseHour[];
   teachingPlans: TeachingPlan[];
   classProgresses: ClassProgress[];
   // AI相关数据
@@ -236,26 +174,34 @@ interface UnifiedData {
     totalEvents: number;
     totalPomodoros: number;
     completedPomodoros: number;
-    // 课程管理相关统计
-    totalCourses: number;
-    activeCourses: number;
-    completedCourses: number;
     // AI相关统计
     totalConversations?: number;
     activeModels?: number;
   };
 }
 
+// 教学计划模型
+interface TeachingPlan {
+  id: string;
+  course: string;
+  courseId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// 班级进度模型
+interface ClassProgress {
+  id: string;
+  classId: string;
+  progress: string;
+  lastUpdated: number;
+}
+
 // 数据变更事件类型
-type DataChangeEventType = 'taskAdded' | 'taskUpdated' | 'taskDeleted' | 
-  'eventAdded' | 'eventUpdated' | 'eventDeleted' | 
-  'sessionAdded' | 'sessionUpdated' | 'sessionDeleted' | 
-  'settingsUpdated' | 'dataSync' |
-  'courseAdded' | 'courseUpdated' | 'courseDeleted' |
-  'attendanceAdded' | 'attendanceUpdated' | 'attendanceDeleted' |
-  'extraHourAdded' | 'extraHourUpdated' | 'extraHourDeleted' |
-  'teachingPlanAdded' | 'teachingPlanUpdated' | 'teachingPlanDeleted' |
-  'classProgressAdded' | 'classProgressUpdated' | 'classProgressDeleted';
+type DataChangeEventType = 'taskAdded' | 'taskUpdated' | 'taskDeleted' |
+  'eventAdded' | 'eventUpdated' | 'eventDeleted' |
+  'sessionAdded' | 'sessionUpdated' | 'sessionDeleted' |
+  'settingsUpdated' | 'dataSync';
 
 // 数据变更事件
 interface DataChangeEvent {
@@ -281,13 +227,6 @@ export type {
   DataChangeEventType,
   DataChangeEvent,
   EventListener,
-  // 课程管理相关类型
-  Course,
-  CourseStatus,
-  CourseAttendance,
-  AttendanceType,
-  ExtraCourseHour,
   TeachingPlan,
   ClassProgress
 };
-

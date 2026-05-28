@@ -5,6 +5,8 @@
  * 通过 SiliconFlow API 调用 Qwen3-VL 模型分析图片
  */
 
+import { getLocalStorageItem, setLocalStorageItem } from '../../../services/storageService';
+
 export interface VisionConfig {
   apiURL: string;
   apiKey: string;
@@ -12,7 +14,7 @@ export interface VisionConfig {
 }
 
 const DEFAULT_CONFIG: VisionConfig = {
-  apiURL: 'https://api.siliconflow.cn/v1/chat/completions',
+  apiURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow/chat/completions' : 'https://api.siliconflow.cn/v1/chat/completions',
   apiKey: '',
   model: 'Qwen/Qwen3-VL-8B-Instruct',
 };
@@ -25,7 +27,7 @@ export class VisionAnalyzer {
 
     // 尝试从 localStorage 读取 API Key
     if (!this.config.apiKey && typeof localStorage !== 'undefined') {
-      this.config.apiKey = localStorage.getItem('sop_vision_api_key') ?? '';
+      this.config.apiKey = getLocalStorageItem<string>('sop_vision_api_key', '');
     }
   }
 
@@ -82,7 +84,7 @@ export class VisionAnalyzer {
   setApiKey(key: string): void {
     this.config.apiKey = key;
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('sop_vision_api_key', key);
+      setLocalStorageItem('sop_vision_api_key', key);
     }
   }
 
@@ -110,7 +112,7 @@ export interface STTConfig {
 }
 
 const DEFAULT_STT_CONFIG: STTConfig = {
-  apiURL: 'https://api.siliconflow.cn/v1/audio/transcriptions',
+  apiURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow/audio/transcriptions' : 'https://api.siliconflow.cn/v1/audio/transcriptions',
   apiKey: '',
   model: 'FunAudioLLM/SenseVoiceSmall',
 };
@@ -122,7 +124,7 @@ export class VoiceTranscriber {
     this.config = { ...DEFAULT_STT_CONFIG, ...config };
 
     if (!this.config.apiKey && typeof localStorage !== 'undefined') {
-      this.config.apiKey = localStorage.getItem('sop_stt_api_key') ?? '';
+      this.config.apiKey = getLocalStorageItem<string>('sop_stt_api_key', '');
     }
   }
 
@@ -163,7 +165,7 @@ export class VoiceTranscriber {
   setApiKey(key: string): void {
     this.config.apiKey = key;
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('sop_stt_api_key', key);
+      setLocalStorageItem('sop_stt_api_key', key);
     }
   }
 }

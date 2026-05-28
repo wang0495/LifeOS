@@ -81,7 +81,7 @@ const AI_EVALUATION_INTERVAL = 10 * 60 * 1000;
  */
 async function getRecentEmotionRecords(): Promise<EmotionRecord[]> {
   try {
-    const { getLocalStorageItem } = await import('../../services/storageService');
+    const { getLocalStorageItem } = await import('../../../services/storageService');
     const records = getLocalStorageItem<EmotionRecord[]>('sop-emotion-records', []);
 
     // 按时间排序，返回最近的记录

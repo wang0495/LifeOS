@@ -69,6 +69,13 @@ export class ToolOrchestrator {
   }
 
   /**
+   * 获取工具注册中心实例
+   */
+  getRegistry(): ToolRegistry {
+    return this.registry;
+  }
+
+  /**
    * 执行多个工具调用
    * 
    * 执行策略：
@@ -357,7 +364,7 @@ export class ToolOrchestrator {
         }), buildHookContext());
       } else {
         result.success = false;
-        result.error = executionResult.error || '工具执行失败';
+        result.error = executionResult.error || String(executionResult.data) || '工具执行失败';
         console.error(`[ToolOrchestrator] 工具 "${toolCall.name}" 执行失败:`, result.error);
         
         // ========== 触发 PostToolUseFailure Hook（工具执行失败后）==========

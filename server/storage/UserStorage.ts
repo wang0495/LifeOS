@@ -17,12 +17,18 @@ export class UserStorage {
       createdAt: now,
       updatedAt: now,
     };
-    
+
+    // AceBase 不允许存储 undefined 值，清理掉
+    const cleaned: any = {};
+    for (const [k, v] of Object.entries(newUser)) {
+      if (v !== undefined) cleaned[k] = v;
+    }
+
     if (isUsingAceBase()) {
       // 使用AceBase API
       const aceDb = getAceBaseInstance()!;
       const usersRef = aceDb.ref('users');
-      await usersRef.push(newUser);
+      await usersRef.push(cleaned);
     } else {
       // 使用lowdb API
       const lowDb = db as any; // 使用类型断言

@@ -116,12 +116,15 @@ const EMBEDDING_TIMEOUT = 15000;
 const DEFAULT_EMBEDDING_CONFIG: EmbeddingConfig = {
   provider: 'siliconflow',
   model: 'BAAI/bge-m3',
-  baseURL: 'https://api.siliconflow.cn/v1',
+  baseURL: import.meta.env.PROD ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
   apiKey: '', // 需要从环境变量获取
   timeout: EMBEDDING_TIMEOUT
 };
 
 // ===== 工具函数 =====
+
+// storageService helpers
+import { getLocalStorageItem, setLocalStorageItem, removeLocalStorageItem } from '../../services/storageService';
 
 /**
  * cosineSimilarity - 计算两个向量的余弦相似度
@@ -139,13 +142,12 @@ const DEFAULT_EMBEDDING_CONFIG: EmbeddingConfig = {
  * cosineSimilarity([1, 0, 0], [-1, 0, 0]); // 0.0（归一化后）
  */
 export function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length !== b.length) {
-    throw new Error(
-      `向量维度不匹配：a.length=${a.length}, b.length=${b.length}`
-    );
+  if (a.length === 0 || b.length === 0) {
+    return 0;
   }
 
-  if (a.length === 0) {
+  if (a.length !== b.length) {
+    // 维度不一致（AI 向量和 TF-IDF 向量混存），返回 0 跳过
     return 0;
   }
 
@@ -288,9 +290,13 @@ function detectEnvironment(): 'browser' | 'node' {
  * @returns API 密钥字符串
  */
 function getEmbeddingApiKey(): string {
-  // 浏览器环境
+  // Vite 浏览器环境（优先）
+  if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SILICONFLOW_API_KEY) {
+    return import.meta.env.VITE_SILICONFLOW_API_KEY;
+  }
+
+  // 浏览器全局变量
   if (typeof window !== 'undefined') {
-    // 从全局变量获取
     if ((window as Record<string, unknown>).__ENV__) {
       const env = (window as Record<string, Record<string, string>>).__ENV__;
       return env.SILICONFLOW_API_KEY ?? '';
@@ -870,11 +876,17 @@ interface StorageAdapter {
 
 /**
  * LocalStorageAdapter - 浏览器 LocalStorage 适配器
+ *
+ * 使用 getLocalStorageItem / setLocalStorageItem 以获得用户隔离和 API 同步。
+ * 适配器接口要求 string 输入/输出，内部做 JSON.parse/stringify 转换。
  */
 class LocalStorageAdapter implements StorageAdapter {
   async get(key: string): Promise<string | null> {
     try {
-      return localStorage.getItem(key);
+      const data = getLocalStorageItem<any>(key, null);
+      if (data === null) return null;
+      // 将存储的对象转回 JSON 字符串，供 VectorIndex.importData 使用
+      return JSON.stringify(data);
     } catch (error) {
       console.error('[LocalStorageAdapter] 读取失败:', error);
       return null;
@@ -883,10 +895,11 @@ class LocalStorageAdapter implements StorageAdapter {
 
   async set(key: string, value: string): Promise<void> {
     try {
-      localStorage.setItem(key, value);
+      // value 是 VectorIndex.exportData() 生成的 JSON 字符串，解析为对象后存储
+      const parsed = JSON.parse(value);
+      setLocalStorageItem(key, parsed);
     } catch (error) {
       console.error('[LocalStorageAdapter] 写入失败:', error);
-      // 处理 LocalStorage 配额已满的情况
       if (
         error instanceof DOMException &&
         error.name === 'QuotaExceededError'
@@ -898,7 +911,7 @@ class LocalStorageAdapter implements StorageAdapter {
 
   async remove(key: string): Promise<void> {
     try {
-      localStorage.removeItem(key);
+      removeLocalStorageItem(key);
     } catch (error) {
       console.error('[LocalStorageAdapter] 删除失败:', error);
     }
@@ -938,9 +951,9 @@ class InMemoryStorageAdapter implements StorageAdapter {
  */
 export async function buildMemoryVectorIndex(
   memoryData: {
-    userPreferences?: Record<string, unknown>;
-    environmentConfig?: Record<string, unknown>;
-    habitMemory?: Record<string, unknown>;
+    userPreferences?: Record<string, any>;
+    environmentConfig?: Record<string, any>;
+    habitMemory?: Record<string, any>;
   },
   vectorIndex: VectorIndex
 ): Promise<void> {

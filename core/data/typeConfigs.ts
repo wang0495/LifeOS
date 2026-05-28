@@ -1278,90 +1278,6 @@ export const monthlyHabitDashboardsTypeConfig: DataTypeConfig = {
   }
 };
 
-// 课程数据类型配置
-export const coursesTypeConfig: DataTypeConfig = {
-  type: 'courses',
-  schema: {
-    type: 'object',
-    required: ['name'],
-    properties: {
-      name: {
-        type: 'string',
-        minLength: 1
-      }
-    }
-  },
-  storage: {
-    key: 'courses',
-    backend: 'localStorage',
-    compress: false
-  },
-  migration: {
-    version: 1,
-    migrations: []
-  },
-  cache: {
-    enabled: true,
-    ttl: 3600000
-  }
-};
-
-// 课程考勤数据类型配置
-export const courseAttendancesTypeConfig: DataTypeConfig = {
-  type: 'courseAttendances',
-  schema: {
-    type: 'object',
-    required: ['courseId'],
-    properties: {
-      courseId: {
-        type: 'string',
-        minLength: 1
-      }
-    }
-  },
-  storage: {
-    key: 'courseAttendances',
-    backend: 'localStorage',
-    compress: false
-  },
-  migration: {
-    version: 1,
-    migrations: []
-  },
-  cache: {
-    enabled: true,
-    ttl: 3600000
-  }
-};
-
-// 额外课时数据类型配置
-export const extraCourseHoursTypeConfig: DataTypeConfig = {
-  type: 'extraCourseHours',
-  schema: {
-    type: 'object',
-    required: ['courseId'],
-    properties: {
-      courseId: {
-        type: 'string',
-        minLength: 1
-      }
-    }
-  },
-  storage: {
-    key: 'extraCourseHours',
-    backend: 'localStorage',
-    compress: false
-  },
-  migration: {
-    version: 1,
-    migrations: []
-  },
-  cache: {
-    enabled: true,
-    ttl: 3600000
-  }
-};
-
 // 习惯目标数据类型配置
 export const habitGoalsTypeConfig: DataTypeConfig = {
   type: 'habitGoals',
@@ -1626,9 +1542,6 @@ export const allTypeConfigs: DataTypeConfig[] = [
   dailyHabitsTypeConfig,
   weeklyHabitOverviewsTypeConfig,
   monthlyHabitDashboardsTypeConfig,
-  coursesTypeConfig,
-  courseAttendancesTypeConfig,
-  extraCourseHoursTypeConfig,
   habitGoalsTypeConfig,
   habitDefinitionsTypeConfig,
   excuseSolutionsTypeConfig,

@@ -1,31 +1,31 @@
 #!/usr/bin/env tsx
 
-// 后端启动脚本
-import { createServer } from 'http';
-import app from './server/index.ts';
+// 后端启动脚本（Express + Socket.IO 共用端口）
+import { createHTTPServerWithWS } from './server/index.ts';
 import { PORT } from './server/config.ts';
 
-const server = createServer(app);
+const { httpServer: server } = createHTTPServerWithWS();
 
 server.listen(PORT, () => {
-  console.log(`🚀 后端服务器已启动，监听端口 ${PORT}`);
-  console.log(`🔗 API地址: http://localhost:${PORT}/api`);
-  console.log(`💚 健康检查: http://localhost:${PORT}/health`);
+  console.log(`Express + Socket.IO 已启动: http://localhost:${PORT}`);
+  console.log(`WS 同步服务: ws://localhost:${PORT}`);
+  console.log(`API地址: http://localhost:${PORT}/api`);
+  console.log(`健康检查: http://localhost:${PORT}/health`);
 });
 
 // 处理优雅关闭
 process.on('SIGINT', () => {
-  console.log('\n📴 正在关闭服务器...');
+  console.log('\n正在关闭服务器...');
   server.close(() => {
-    console.log('✅ 服务器已关闭');
+    console.log('服务器已关闭');
     process.exit(0);
   });
 });
 
 process.on('SIGTERM', () => {
-  console.log('\n📴 正在关闭服务器...');
+  console.log('\n正在关闭服务器...');
   server.close(() => {
-    console.log('✅ 服务器已关闭');
+    console.log('服务器已关闭');
     process.exit(0);
   });
 });

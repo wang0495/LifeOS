@@ -1,7 +1,8 @@
-import { UnifiedData, Task, TaskPriority, TaskStatus, CalendarEvent, PomodoroSession, PomodoroSettings, DataChangeEvent, EventListener, DataChangeEventType, Course, CourseAttendance, ExtraCourseHour, TeachingPlan, ClassProgress } from './UnifiedDataModel';
+import { UnifiedData, Task, TaskPriority, TaskStatus, CalendarEvent, PomodoroSession, PomodoroSettings, DataChangeEvent, EventListener, DataChangeEventType, TeachingPlan, ClassProgress } from './UnifiedDataModel';
 import { getLocalStorageItem, setLocalStorageItem } from '../../services/storageService';
 import { dataManager } from '../data/DataManager';
 import { HookEngine, HookInput, HookContext as HookExecContext, HookEventType } from '../hooks';
+import { eventBus } from '../EventBus';
 
 // 本地存储键名
 const STORAGE_KEY = 'sop-unified-data';
@@ -26,10 +27,6 @@ const DEFAULT_UNIFIED_DATA: UnifiedData = {
   calendarEvents: [],
   pomodoroSessions: [],
   pomodoroSettings: DEFAULT_POMODORO_SETTINGS,
-  // 课程管理相关默认数据
-  courses: [],
-  attendances: [],
-  extraHours: [],
   teachingPlans: [],
   classProgresses: [],
   // AI相关默认数据
@@ -44,10 +41,6 @@ const DEFAULT_UNIFIED_DATA: UnifiedData = {
     totalEvents: 0,
     totalPomodoros: 0,
     completedPomodoros: 0,
-    // 课程管理相关统计
-    totalCourses: 0,
-    activeCourses: 0,
-    completedCourses: 0,
     // AI相关统计
     totalConversations: 0,
     activeModels: 0
@@ -81,10 +74,7 @@ export class UnifiedDataService {
     
     // 计算初始统计数据
     this.updateStats();
-    
-    // 执行课程数据到任务的同步
-    this.syncCourseDataToTasks();
-    
+
     this.isInitialized = true;
   }
 
@@ -240,22 +230,7 @@ export class UnifiedDataService {
         this.data.pomodoroSessions = JSON.parse(legacyPomSessions);
       }
 
-      // 迁移课程管理数据
-      const legacyCourses = getLocalStorageItem<string>('courses', null);
-      if (legacyCourses) {
-        this.data.courses = JSON.parse(legacyCourses);
-      }
-
-      const legacyAttendances = getLocalStorageItem<string>('courseAttendances', null);
-      if (legacyAttendances) {
-        this.data.attendances = JSON.parse(legacyAttendances);
-      }
-
-      const legacyExtraHours = getLocalStorageItem<string>('extraCourseHours', null);
-      if (legacyExtraHours) {
-        this.data.extraHours = JSON.parse(legacyExtraHours);
-      }
-
+      // 迁移教学计划数据
       const legacyTeachingPlans = getLocalStorageItem<string>('teachingPlans', null);
       if (legacyTeachingPlans) {
         this.data.teachingPlans = JSON.parse(legacyTeachingPlans);
@@ -299,11 +274,7 @@ export class UnifiedDataService {
       }).length,
       totalEvents: this.data.calendarEvents.length,
       totalPomodoros: this.data.pomodoroSessions.length,
-      completedPomodoros: this.data.pomodoroSessions.filter(session => session.completed).length,
-      // 课程管理相关统计
-      totalCourses: this.data.courses.length,
-      activeCourses: this.data.courses.filter(course => course.status === 'in-progress').length,
-      completedCourses: this.data.courses.filter(course => course.status === 'completed').length
+      completedPomodoros: this.data.pomodoroSessions.filter(session => session.completed).length
     };
   }
 
@@ -324,16 +295,30 @@ export class UnifiedDataService {
       }
     });
 
+    // 桥接到全局 EventBus，让 WorkflowEngine 等系统可以响应数据变更
+    try {
+      eventBus.emit(type, data);
+      // 同时发布语义化事件名（兼容工作流的事件名）
+      const aliasMap: Record<string, string> = {
+        taskAdded: 'taskCreated',
+        taskUpdated: 'taskUpdated',
+        taskDeleted: 'taskDeleted',
+        eventAdded: 'eventCreated',
+        eventUpdated: 'eventUpdated',
+        eventDeleted: 'eventDeleted',
+      };
+      if (aliasMap[type]) {
+        eventBus.emit(aliasMap[type], data);
+      }
+    } catch (error) {
+      console.error('Error bridging event to EventBus:', error);
+    }
+
     // 保存数据
     this.saveData();
-    
+
     // 更新统计数据
     this.updateStats();
-    
-    // 如果是课程管理相关事件，触发数据同步
-    if (type.startsWith('course') || type.startsWith('attendance') || type.startsWith('extraHour') || type.startsWith('teachingPlan')) {
-      this.syncCourseDataToTasks();
-    }
   }
 
   // 注册事件监听器
@@ -644,276 +629,6 @@ export class UnifiedDataService {
     this.emitEvent('dataSync', { type: 'tasksToCalendar' });
   }
 
-  // 课程管理相关方法
-  
-  // 获取所有课程
-  getCourses(): Course[] {
-    return [...this.data.courses];
-  }
-
-  // 根据ID获取课程
-  getCourseById(id: string): Course | undefined {
-    return this.data.courses.find(course => course.id === id);
-  }
-
-  // 创建课程
-  createCourse(course: Omit<Course, 'id' | 'createdAt' | 'updatedAt' | 'remainingHours'>): Course {
-    const newCourse: Course = {
-      ...course,
-      id: this.generateId(),
-      remainingHours: course.totalHours - course.usedHours,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    };
-
-    this.data.courses.push(newCourse);
-    this.emitEvent('courseAdded', newCourse);
-    return newCourse;
-  }
-
-  // 更新课程
-  updateCourse(id: string, updates: Partial<Course>): Course | null {
-    const index = this.data.courses.findIndex(course => course.id === id);
-    if (index === -1) return null;
-
-    const updatedCourse = {
-      ...this.data.courses[index],
-      ...updates,
-      updatedAt: Date.now(),
-      remainingHours: updates.totalHours !== undefined && updates.usedHours !== undefined 
-        ? updates.totalHours - updates.usedHours
-        : updates.totalHours !== undefined
-        ? updates.totalHours - this.data.courses[index].usedHours
-        : updates.usedHours !== undefined
-        ? this.data.courses[index].totalHours - updates.usedHours
-        : this.data.courses[index].remainingHours
-    };
-
-    this.data.courses[index] = updatedCourse;
-    this.emitEvent('courseUpdated', updatedCourse);
-    return updatedCourse;
-  }
-
-  // 删除课程
-  deleteCourse(id: string): boolean {
-    const initialLength = this.data.courses.length;
-    this.data.courses = this.data.courses.filter(course => course.id !== id);
-    
-    // 同时删除相关的出勤记录
-    this.data.attendances = this.data.attendances.filter(attendance => attendance.courseId !== id);
-    
-    // 同时删除相关的额外课时
-    this.data.extraHours = this.data.extraHours.filter(extraHour => extraHour.courseId !== id);
-    
-    const deleted = initialLength > this.data.courses.length;
-    if (deleted) {
-      this.emitEvent('courseDeleted', { id });
-    }
-    return deleted;
-  }
-
-  // 获取所有出勤记录
-  getAttendances(): CourseAttendance[] {
-    return [...this.data.attendances];
-  }
-
-  // 创建出勤记录
-  createAttendance(attendance: Omit<CourseAttendance, 'id'>): CourseAttendance {
-    const newAttendance: CourseAttendance = {
-      ...attendance,
-      id: this.generateId()
-    };
-
-    this.data.attendances.push(newAttendance);
-    this.emitEvent('attendanceAdded', newAttendance);
-    return newAttendance;
-  }
-
-  // 更新出勤记录
-  updateAttendance(id: string, updates: Partial<CourseAttendance>): CourseAttendance | null {
-    const index = this.data.attendances.findIndex(attendance => attendance.id === id);
-    if (index === -1) return null;
-
-    const updatedAttendance = {
-      ...this.data.attendances[index],
-      ...updates
-    };
-
-    this.data.attendances[index] = updatedAttendance;
-    this.emitEvent('attendanceUpdated', updatedAttendance);
-    return updatedAttendance;
-  }
-
-  // 删除出勤记录
-  deleteAttendance(id: string): boolean {
-    const initialLength = this.data.attendances.length;
-    this.data.attendances = this.data.attendances.filter(attendance => attendance.id !== id);
-    
-    const deleted = initialLength > this.data.attendances.length;
-    if (deleted) {
-      this.emitEvent('attendanceDeleted', { id });
-    }
-    return deleted;
-  }
-
-  // 获取所有额外课时
-  getExtraHours(): ExtraCourseHour[] {
-    return [...this.data.extraHours];
-  }
-
-  // 创建额外课时
-  createExtraHour(extraHour: Omit<ExtraCourseHour, 'id'>): ExtraCourseHour {
-    const newExtraHour: ExtraCourseHour = {
-      ...extraHour,
-      id: this.generateId()
-    };
-
-    this.data.extraHours.push(newExtraHour);
-    this.emitEvent('extraHourAdded', newExtraHour);
-    return newExtraHour;
-  }
-
-  // 更新额外课时
-  updateExtraHour(id: string, updates: Partial<ExtraCourseHour>): ExtraCourseHour | null {
-    const index = this.data.extraHours.findIndex(extraHour => extraHour.id === id);
-    if (index === -1) return null;
-
-    const updatedExtraHour = {
-      ...this.data.extraHours[index],
-      ...updates
-    };
-
-    this.data.extraHours[index] = updatedExtraHour;
-    this.emitEvent('extraHourUpdated', updatedExtraHour);
-    return updatedExtraHour;
-  }
-
-  // 删除额外课时
-  deleteExtraHour(id: string): boolean {
-    const initialLength = this.data.extraHours.length;
-    this.data.extraHours = this.data.extraHours.filter(extraHour => extraHour.id !== id);
-    
-    const deleted = initialLength > this.data.extraHours.length;
-    if (deleted) {
-      this.emitEvent('extraHourDeleted', { id });
-    }
-    return deleted;
-  }
-
-  // 获取所有教学计划
-  getTeachingPlans(): TeachingPlan[] {
-    return [...this.data.teachingPlans];
-  }
-
-  // 根据ID获取教学计划
-  getTeachingPlanById(id: string): TeachingPlan | undefined {
-    return this.data.teachingPlans.find(plan => plan.id === id);
-  }
-
-  // 创建教学计划
-  createTeachingPlan(plan: Omit<TeachingPlan, 'id' | 'createdAt' | 'updatedAt'>): TeachingPlan {
-    const newPlan: TeachingPlan = {
-      ...plan,
-      id: this.generateId(),
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    };
-
-    this.data.teachingPlans.push(newPlan);
-    this.emitEvent('teachingPlanAdded', newPlan);
-    return newPlan;
-  }
-
-  // 更新教学计划
-  updateTeachingPlan(id: string, updates: Partial<TeachingPlan>): TeachingPlan | null {
-    const index = this.data.teachingPlans.findIndex(plan => plan.id === id);
-    if (index === -1) return null;
-
-    const updatedPlan = {
-      ...this.data.teachingPlans[index],
-      ...updates,
-      updatedAt: Date.now()
-    };
-
-    this.data.teachingPlans[index] = updatedPlan;
-    this.emitEvent('teachingPlanUpdated', updatedPlan);
-    return updatedPlan;
-  }
-
-  // 删除教学计划
-  deleteTeachingPlan(id: string): boolean {
-    const initialLength = this.data.teachingPlans.length;
-    this.data.teachingPlans = this.data.teachingPlans.filter(plan => plan.id !== id);
-    
-    // 同时更新相关课程的教学计划ID
-    this.data.courses.forEach(course => {
-      if (course.teachingPlanId === id) {
-        this.updateCourse(course.id, { teachingPlanId: undefined });
-      }
-    });
-    
-    const deleted = initialLength > this.data.teachingPlans.length;
-    if (deleted) {
-      this.emitEvent('teachingPlanDeleted', { id });
-    }
-    return deleted;
-  }
-
-  // 获取所有班级进度
-  getClassProgresses(): ClassProgress[] {
-    return [...this.data.classProgresses];
-  }
-
-  // 创建班级进度
-  createClassProgress(progress: Omit<ClassProgress, 'id' | 'lastUpdated'>): ClassProgress {
-    const newProgress: ClassProgress = {
-      ...progress,
-      id: this.generateId(),
-      lastUpdated: Date.now()
-    };
-
-    this.data.classProgresses.push(newProgress);
-    this.emitEvent('classProgressAdded', newProgress);
-    return newProgress;
-  }
-
-  // 更新班级进度
-  updateClassProgress(id: string, updates: Partial<ClassProgress>): ClassProgress | null {
-    const index = this.data.classProgresses.findIndex(progress => progress.id === id);
-    if (index === -1) return null;
-
-    const updatedProgress = {
-      ...this.data.classProgresses[index],
-      ...updates,
-      lastUpdated: Date.now()
-    };
-
-    this.data.classProgresses[index] = updatedProgress;
-    this.emitEvent('classProgressUpdated', updatedProgress);
-    return updatedProgress;
-  }
-
-  // 删除班级进度
-  deleteClassProgress(id: string): boolean {
-    const initialLength = this.data.classProgresses.length;
-    this.data.classProgresses = this.data.classProgresses.filter(progress => progress.id !== id);
-    
-    // 同时从相关课程的classProgressIds中移除
-    this.data.courses.forEach(course => {
-      if (course.classProgressIds.includes(id)) {
-        this.updateCourse(course.id, {
-          classProgressIds: course.classProgressIds.filter(progressId => progressId !== id)
-        });
-      }
-    });
-    
-    const deleted = initialLength > this.data.classProgresses.length;
-    if (deleted) {
-      this.emitEvent('classProgressDeleted', { id });
-    }
-    return deleted;
-  }
-
   // 重置数据，用于账号切换
   async reset(): Promise<void> {
     // 重置为默认数据
@@ -944,147 +659,4 @@ export class UnifiedDataService {
     }
   }
 
-  // 从课程管理到任务管理的单向数据同步
-  syncCourseDataToTasks(): void {
-    // 创建一个映射，用于跟踪哪些课程数据已经同步为任务
-    const syncedTasksMap: Map<string, string> = new Map();
-    
-    // 首先，收集所有已经同步的任务ID
-    this.data.tasks.forEach(task => {
-      if (task.tags?.includes('synced-from-course')) {
-        const sourceId = task.tags.find(tag => tag.startsWith('source-id:'))?.split(':')[1];
-        if (sourceId) {
-          syncedTasksMap.set(sourceId, task.id);
-        }
-      }
-    });
-    
-    // 1. 同步教学计划为任务
-    this.data.teachingPlans.forEach(plan => {
-      const taskData = {
-        title: `执行教学计划: ${plan.course}`,
-        description: `教学计划: ${plan.course}`,
-        category: '教学',
-        priority: 'medium' as TaskPriority,
-        status: 'pending' as TaskStatus,
-        dueDate: null,
-        estimatedTime: 120, // 2小时
-        actualTime: 0,
-        completedAt: null,
-        tags: ['教学计划', 'synced-from-course', `source-id:${plan.id}`, `source-type:teaching-plan`],
-        userId: 'user1',
-        projectId: null,
-        parentId: null,
-        isExpanded: true,
-        level: 0,
-        progress: 0,
-        subtasks: [],
-        pomodoros: 0,
-        reminders: [],
-        repeat: null
-      };
-      
-      if (syncedTasksMap.has(plan.id)) {
-        // 获取现有任务，保留其当前状态
-        const existingTask = this.getTaskById(syncedTasksMap.get(plan.id)!);
-        if (existingTask) {
-          taskData.status = existingTask.status;
-        }
-        // 更新现有任务
-        const taskId = syncedTasksMap.get(plan.id)!;
-        this.updateTask(taskId, taskData);
-      } else {
-        // 创建新任务
-        this.createTask(taskData);
-      }
-    });
-    
-    // 2. 同步出勤记录为任务
-    this.data.attendances.forEach(attendance => {
-      const course = this.data.courses.find(c => c.id === attendance.courseId);
-      if (course) {
-        const taskData = {
-          title: `课程出勤: ${course.name}`,
-          description: `出勤类型: ${attendance.attendance}, 课时: ${attendance.hoursUsed}小时${attendance.notes ? `, 备注: ${attendance.notes}` : ''}`,
-          category: '教学',
-          priority: 'medium' as TaskPriority,
-          status: 'completed' as TaskStatus,
-          dueDate: new Date(attendance.date).toISOString(),
-          estimatedTime: attendance.hoursUsed * 60, // 转换为分钟
-          actualTime: attendance.hoursUsed * 60,
-          completedAt: new Date(attendance.date).toISOString(),
-          tags: ['课程出勤', 'synced-from-course', `source-id:${attendance.id}`, `source-type:attendance`],
-          userId: 'user1',
-          projectId: null,
-          parentId: null,
-          isExpanded: true,
-          level: 0,
-          progress: 100,
-          subtasks: [],
-          pomodoros: 0,
-          reminders: [],
-          repeat: null
-        };
-        
-        if (syncedTasksMap.has(attendance.id)) {
-          // 获取现有任务，保留其当前状态
-          const existingTask = this.getTaskById(syncedTasksMap.get(attendance.id)!);
-          if (existingTask) {
-            taskData.status = existingTask.status;
-          }
-          // 更新现有任务
-          const taskId = syncedTasksMap.get(attendance.id)!;
-          this.updateTask(taskId, taskData);
-        } else {
-          // 创建新任务
-          this.createTask(taskData);
-        }
-      }
-    });
-    
-    // 3. 同步额外课时为任务
-    this.data.extraHours.forEach(extraHour => {
-      const course = this.data.courses.find(c => c.id === extraHour.courseId);
-      if (course) {
-        const taskData = {
-          title: `额外课时: ${course.name}`,
-          description: `额外课时: ${extraHour.hours}小时${extraHour.notes ? `, 备注: ${extraHour.notes}` : ''}`,
-          category: '教学',
-          priority: 'high' as TaskPriority,
-          status: 'completed' as TaskStatus,
-          dueDate: new Date(extraHour.date).toISOString(),
-          estimatedTime: extraHour.hours * 60, // 转换为分钟
-          actualTime: extraHour.hours * 60,
-          completedAt: new Date(extraHour.date).toISOString(),
-          tags: ['额外课时', 'synced-from-course', `source-id:${extraHour.id}`, `source-type:extra-hour`],
-          userId: 'user1',
-          projectId: null,
-          parentId: null,
-          isExpanded: true,
-          level: 0,
-          progress: 100,
-          subtasks: [],
-          pomodoros: 0,
-          reminders: [],
-          repeat: null
-        };
-        
-        if (syncedTasksMap.has(extraHour.id)) {
-          // 获取现有任务，保留其当前状态
-          const existingTask = this.getTaskById(syncedTasksMap.get(extraHour.id)!);
-          if (existingTask) {
-            taskData.status = existingTask.status;
-          }
-          // 更新现有任务
-          const taskId = syncedTasksMap.get(extraHour.id)!;
-          this.updateTask(taskId, taskData);
-        } else {
-          // 创建新任务
-          this.createTask(taskData);
-        }
-      }
-    });
-    
-    this.emitEvent('dataSync', { type: 'coursesToTasks' });
-  }
 }

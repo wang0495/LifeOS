@@ -22,6 +22,7 @@ import { Tool } from './Tool';
 import { ToolRegistry } from './ToolRegistry';
 import { MemoryManager } from '../memory/MemoryManager';
 import { SOUL_PROMPT } from './personality/soul';
+import { getLocalStorageItem } from '../../services/storageService';
 
 // ============================================================================
 // 一、类型定义
@@ -50,6 +51,10 @@ export interface BuildContext {
   lingxiBehaviorPrompt?: string;
   /** 天气上下文（由 weatherStore 提供） */
   weatherContext?: string;
+  /** 用户任务摘要（由 DynamicDataProvider 提供） */
+  taskSummary?: string;
+  /** 当前城市（由 weatherStore 提供） */
+  cityName?: string;
 }
 
 /**
@@ -74,6 +79,10 @@ export interface PromptSection {
 export interface PromptBuildResult {
   /** 完整的系统提示词文本 */
   systemPrompt: string;
+  /** 稳定部分（可被 DeepSeek prefix cache 命中）：身份 + 工具 + 用户规则 */
+  cachedPrompt: string;
+  /** 动态部分（每次请求变化）：记忆 + 天气 + 任务 + 情绪 */
+  dynamicPrompt: string;
   /** 各个段落的详细信息 */
   sections: PromptSection[];
   /** 提示词总字符长度 */
@@ -154,10 +163,12 @@ export class PromptBuilder {
   async buildSystemPrompt(context: BuildContext): Promise<PromptBuildResult> {
     const sections: PromptSection[] = [];
 
-    // 部分 1: AI 身份定义（灵犀人设 + 行为状态）
+    // ── 稳定部分（prefix cache 可命中） ──
+
+    // 部分 1: AI 身份定义（灵犀人设，不含动态行为状态）
     sections.push({
       name: 'identity',
-      content: this.buildIdentity(context.lingxiBehaviorPrompt),
+      content: this.buildIdentity(),
       length: 0
     });
 
@@ -165,20 +176,6 @@ export class PromptBuilder {
     sections.push({
       name: 'tools',
       content: this.buildToolInstructions(context.availableTools),
-      length: 0
-    });
-
-    // 部分 3: 用户记忆上下文
-    sections.push({
-      name: 'memory',
-      content: this.buildMemoryContext(context.memoryContext),
-      length: 0
-    });
-
-    // 部分 4: 环境上下文
-    sections.push({
-      name: 'environment',
-      content: this.buildEnvironmentContext(context.weatherContext),
       length: 0
     });
 
@@ -197,19 +194,52 @@ export class PromptBuilder {
       length: 0
     });
 
-    // 更新各段落长度并组装
-    let totalLength = 0;
+    // 组装稳定部分
+    let cachedLength = 0;
+    const cachedSections: PromptSection[] = [];
     for (const section of sections) {
       section.length = section.content.length;
-      totalLength += section.length;
+      cachedLength += section.length;
+      cachedSections.push(section);
+    }
+    const cachedPrompt = this.assembleSections(cachedSections);
+
+    // ── 动态部分（每次请求变化） ──
+
+    const dynamicParts: string[] = [];
+
+    // 注入当前行为状态（情绪/生命状态 — 动态）
+    if (context.lingxiBehaviorPrompt) {
+      dynamicParts.push('## 当前状态');
+      dynamicParts.push(context.lingxiBehaviorPrompt);
+      dynamicParts.push('');
     }
 
-    // 组装完整提示词
-    const systemPrompt = this.assembleSections(sections);
+    // 部分 3: 用户记忆上下文
+    const memoryContent = this.buildMemoryContext(context.memoryContext);
+    dynamicParts.push(memoryContent);
+
+    // 部分 4: 环境上下文
+    dynamicParts.push(this.buildEnvironmentContext(context.weatherContext, context.taskSummary, context.cityName));
+
+    const dynamicPrompt = dynamicParts.join('\n');
+    const dynamicLength = dynamicPrompt.length;
+
+    const totalLength = cachedLength + dynamicLength;
+    const systemPrompt = cachedPrompt + '\n' + dynamicPrompt;
+
+    // 合并所有 sections 用于调试
+    const allSections = [...cachedSections, {
+      name: 'dynamic_context',
+      content: dynamicPrompt,
+      length: dynamicLength
+    }];
 
     return {
       systemPrompt,
-      sections,
+      cachedPrompt,
+      dynamicPrompt,
+      sections: allSections,
       totalLength,
       estimatedTokens: Math.ceil(totalLength * 0.75)
     };
@@ -220,27 +250,19 @@ export class PromptBuilder {
   // ============================================================================
 
   /**
-   * 构建 AI 身份定义段落
+   * 构建 AI 身份定义段落（稳定部分，不含动态状态）
    *
-   * 使用灵犀人设（SOUL_PROMPT）作为核心身份，
-   * 并注入当前情绪/生命状态的行为 prompt。
+   * 使用灵犀人设（SOUL_PROMPT）作为核心身份。
+   * 动态行为状态已移至 dynamicPrompt 部分，以提升 DeepSeek prefix cache 命中率。
    *
-   * @param lingxiBehaviorPrompt - 灵犀当前行为状态描述
    * @returns 身份定义文本
    */
-  private buildIdentity(lingxiBehaviorPrompt?: string): string {
+  private buildIdentity(): string {
     const parts: string[] = [];
 
-    // 灵犀人设（替换原来的 SOP 助手身份）
+    // 灵犀人设
     parts.push(SOUL_PROMPT);
     parts.push('');
-
-    // 注入当前行为状态
-    if (lingxiBehaviorPrompt) {
-      parts.push('## 当前状态');
-      parts.push(lingxiBehaviorPrompt);
-      parts.push('');
-    }
 
     // 保留核心能力（功能层）
     parts.push('## 核心能力');
@@ -254,11 +276,35 @@ export class PromptBuilder {
     parts.push('');
 
     // 工具纪律
-    parts.push('## 工具纪律');
-    parts.push('1. 仅在需要时调用工具，不要为了调用而调用');
-    parts.push('2. 读取操作可以并行，写入操作必须串行');
-    parts.push('3. 对破坏性操作（删除、清空等）保持谨慎，必要时请求用户确认');
-    parts.push('4. 工具执行失败时，明确告知用户失败原因');
+    parts.push('## 工具使用策略');
+    parts.push('### 主动调用原则');
+    parts.push('- 用户的意图涉及数据操作时，**必须**立即调用对应工具，不要只是口头描述');
+    parts.push('- 即使用户措辞模糊（如"帮我记一下"、"别忘了"、"提醒我"），也应主动调用工具完成操作');
+    parts.push('- 多轮对话中，如果上下文表明用户之前提到了需要操作但未完成，主动补上工具调用');
+    parts.push('');
+    parts.push('### 场景化触发规则');
+    parts.push('- 用户提到**时间/日期/截止** → 主动用 createTask 或 setReminder');
+    parts.push('- 用户提到**今天/明天/本周要做什么** → 主动用 listTasks 查询');
+    parts.push('- 用户提到**忘记/别忘了** → 主动用 setReminder');
+    parts.push('- 用户提到**花了/花了多少/账单** → 主动用记录支出工具');
+    parts.push('- 用户提到**日记/记录心情/今天发生** → 主动用 createDiaryEntry');
+    parts.push('- 用户提到**习惯/打卡** → 主动用习惯相关工具');
+    parts.push('- 用户问**我有什么任务/还欠什么** → 主动用 listTasks');
+    parts.push('');
+    parts.push('### 调用纪律');
+    parts.push('1. 读取操作可以并行，写入操作必须串行');
+    parts.push('2. 对破坏性操作（删除、清空等）保持谨慎，必要时请求用户确认');
+    parts.push('3. 工具执行失败时，明确告知用户失败原因');
+    parts.push('4. 查询结果用自己的话总结，不要粘贴原始 JSON');
+    parts.push('');
+
+    // 重要规则
+    parts.push('## 重要规则');
+    parts.push('- 启龙是学生');
+    parts.push('- 【必须】所有数据操作（创建/删除/修改/查询任务、日记、习惯等）必须调用对应工具完成，禁止只回复文字而不调用工具');
+    parts.push('- 查询结果用自己的话总结，不要粘贴原始 JSON');
+    parts.push('- 你知道现在几点，不要瞎猜时间');
+    parts.push('- 用户的任务是真实数据，不是编造的。有多少说多少，没有就说没有');
     parts.push('');
 
     return this.wrapSection(parts.join('\n'), 'identity');
@@ -473,28 +519,47 @@ export class PromptBuilder {
    * @returns 记忆上下文文本
    */
   private buildMemoryContext(memoryContext: string): string {
-    if (!memoryContext || !memoryContext.trim()) {
+    const parts: string[] = [];
+    parts.push('# 用户记忆上下文');
+    parts.push('');
+
+    if (memoryContext && memoryContext.trim()) {
+      parts.push('以下是从用户历史交互中检索到的相关记忆信息，');
+      parts.push('请在回答时参考这些信息提供个性化响应：');
+      parts.push('');
+
+      if (this.useXmlStructure) {
+        parts.push('<system-memory>');
+        parts.push(memoryContext);
+        parts.push('</system-memory>');
+      } else {
+        parts.push('---');
+        parts.push(memoryContext);
+        parts.push('---');
+      }
+    }
+
+    // 随机想起：从灵犀记忆中随机抽取 1 条注入，模拟"突然想起"
+    try {
+      const mm = (globalThis as any).__sopMemoryManager;
+      if (mm) {
+        const provider = mm.getProvider('lingxi');
+        if (provider && typeof provider.randomRecall === 'function') {
+          const random = provider.randomRecall(1);
+          if (random && random.length > 0) {
+            parts.push('');
+            parts.push('【灵犀突然想起的片段】');
+            parts.push(random[0].content);
+          }
+        }
+      }
+    } catch { /* 随机想起失败不影响主流程 */ }
+
+    if (parts.length <= 2) {
       return this.wrapSection(
         '## 用户记忆上下文\n\n当前没有可用的用户记忆上下文。',
         'memory'
       );
-    }
-
-    const parts: string[] = [];
-    parts.push('# 用户记忆上下文');
-    parts.push('');
-    parts.push('以下是从用户历史交互中检索到的相关记忆信息，');
-    parts.push('请在回答时参考这些信息提供个性化响应：');
-    parts.push('');
-
-    if (this.useXmlStructure) {
-      parts.push('<system-memory>');
-      parts.push(memoryContext);
-      parts.push('</system-memory>');
-    } else {
-      parts.push('---');
-      parts.push(memoryContext);
-      parts.push('---');
     }
 
     return this.wrapSection(parts.join('\n'), 'memory');
@@ -506,15 +571,22 @@ export class PromptBuilder {
 
   /**
    * 构建环境上下文段落
-   * 
-   * 提供当前日期、时间、时区等环境信息，
-   * 帮助 AI 准确理解时间相关的上下文。
-   * 
+   *
+   * 提供当前日期、时间、时区、天气、位置、任务等环境信息，
+   * 帮助 AI 准确理解时间和上下文。
+   *
+   * @param weatherContext - 天气信息
+   * @param taskSummary - 用户任务摘要
+   * @param cityName - 当前城市
    * @returns 环境上下文文本
    */
-  buildEnvironmentContext(weatherContext?: string): string {
+  buildEnvironmentContext(weatherContext?: string, taskSummary?: string, cityName?: string): string {
     const now = new Date();
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // 强制使用中国时区，避免 toISOString() 输出 UTC 时间
+    const cnDate = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dateString = `${cnDate.getFullYear()}-${pad(cnDate.getMonth() + 1)}-${pad(cnDate.getDate())}`;
+    const timeString = `${dateString}T${pad(cnDate.getHours())}:${pad(cnDate.getMinutes())}:${pad(cnDate.getSeconds())}+08:00`;
 
     const parts: string[] = [];
     parts.push('# 环境上下文');
@@ -522,23 +594,35 @@ export class PromptBuilder {
 
     if (this.useXmlStructure) {
       parts.push('<environment>');
-      parts.push(`  <current-date>${now.toISOString().split('T')[0]}</current-date>`);
-      parts.push(`  <current-time>${now.toISOString()}</current-time>`);
-      parts.push(`  <timezone>${timezone}</timezone>`);
-      parts.push(`  <locale>${navigator.language || 'zh-CN'}</locale>`);
+      parts.push(`  <current-date>${dateString}</current-date>`);
+      parts.push(`  <current-time>${timeString}</current-time>`);
+      parts.push(`  <timezone>Asia/Shanghai (UTC+8)</timezone>`);
+      parts.push(`  <locale>zh-CN</locale>`);
       parts.push(`  <platform>${this.detectPlatform()}</platform>`);
+      if (cityName) {
+        parts.push(`  <location>${cityName}</location>`);
+      }
       if (weatherContext) {
         parts.push(`  <weather>${weatherContext}</weather>`);
       }
+      if (taskSummary) {
+        parts.push(`  <user-tasks>${taskSummary}</user-tasks>`);
+      }
       parts.push('</environment>');
     } else {
-      parts.push(`**当前日期**：${now.toISOString().split('T')[0]}`);
-      parts.push(`**当前时间**：${now.toISOString()}`);
-      parts.push(`**用户时区**：${timezone}`);
-      parts.push(`**语言环境**：${navigator.language || 'zh-CN'}`);
+      parts.push(`**当前日期**：${dateString}`);
+      parts.push(`**当前时间**：${timeString}`);
+      parts.push(`**用户时区**：Asia/Shanghai (UTC+8)`);
+      parts.push(`**语言环境**：zh-CN`);
       parts.push(`**运行平台**：${this.detectPlatform()}`);
+      if (cityName) {
+        parts.push(`**当前城市**：${cityName}`);
+      }
       if (weatherContext) {
         parts.push(`**天气**：${weatherContext}`);
+      }
+      if (taskSummary) {
+        parts.push(`**用户任务**：${taskSummary}`);
       }
     }
 
@@ -584,8 +668,8 @@ export class PromptBuilder {
         return '';
       }
 
-      const rules = localStorage.getItem('.sop/rules.md');
-      return rules || '';
+      const rules = getLocalStorageItem<string>('.sop/rules.md', '');
+      return rules;
     } catch (error) {
       console.warn('[PromptBuilder] 加载用户规则失败:', error);
       return '';
@@ -658,7 +742,7 @@ export class PromptBuilder {
     parts.push('## 通用技能纪律');
     parts.push('');
     parts.push('1. **工具使用纪律**：');
-    parts.push('   - 仅在必要时调用工具，避免不必要的 API 调用');
+    parts.push('   - 用户意图涉及数据操作时，立即调用工具，不要只是口头回应');
     parts.push('   - 读取操作可以并行，写入操作必须串行以保证数据一致性');
     parts.push('   - 工具调用前验证参数的完整性和有效性');
     parts.push('   - 工具调用失败时，分析错误并尝试恢复或告知用户');

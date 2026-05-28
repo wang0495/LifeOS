@@ -34,5 +34,5 @@ export {
 
 // 内置工作流
 export { createMorningBriefingWorkflow } from './workflows/MorningBriefingWorkflow';
-export { createTaskCalendarLinkWorkflow } from './workflows/TaskCalendarLinkWorkflow';
+export { createTaskCalendarLinkWorkflow, createTaskCompleteCleanupWorkflow, createTaskDeleteCleanupWorkflow } from './workflows/TaskCalendarLinkWorkflow';
 export { createEmotionReminderWorkflow } from './workflows/EmotionReminderWorkflow';

@@ -218,9 +218,11 @@ export class AIModelManager extends EventEmitter {
       'openai/GLM-4.1V-9B-Thinking': {
         type: 'openai',
         name: 'THUDM/GLM-4.1V-9B-Thinking',
-        endpoint: 'https://api.siliconflow.cn/v1',
+        endpoint: import.meta.env.PROD
+          ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
         apiKey: AI_CONFIG.apiKeys.siliconflow || '',
-        baseURL: 'https://api.siliconflow.cn/v1',
+        baseURL: import.meta.env.PROD
+          ? '/lifeos/api/ai/siliconflow' : 'https://api.siliconflow.cn/v1',
         parameters: {
           temperature: 0.7,
           top_p: 0.9,
@@ -864,8 +866,64 @@ export class AIModelManager extends EventEmitter {
   }
 
   /**
+   * 清理 tool_calls 完整性（终极防线）
+   *
+   * 确保：每个 assistant(tool_calls) 的每个 tool_call_id 都有对应的 tool 响应。
+   * 如果没有响应，移除该 tool_call 或整个 tool_calls 数组。
+   * 同时移除末尾孤立的 tool 响应消息。
+   *
+   * @param {Array} messages - 原始消息数组
+   * @returns {Array} 清理后的消息数组
+   * @private
+   */
+  _sanitizeToolMessages(messages) {
+    const result = messages.map(m => ({ ...m }));
+
+    // 1. 收集所有有 tool 响应的 tool_call_id
+    const respondedIds = new Set();
+    for (const msg of result) {
+      if (msg.role === 'tool' && msg.tool_call_id) {
+        respondedIds.add(msg.tool_call_id);
+      }
+    }
+
+    // 2. 对每个 assistant(tool_calls)，过滤掉没有响应的 tool_call
+    for (const msg of result) {
+      if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+        const validCalls = msg.tool_calls.filter(tc => respondedIds.has(tc.id));
+        if (validCalls.length < msg.tool_calls.length) {
+          if (validCalls.length === 0) {
+            // 全部没有响应，移除整个 tool_calls
+            delete msg.tool_calls;
+            if (!msg.content) msg.content = '';
+          } else {
+            // 部分没有响应，保留有效的
+            msg.tool_calls = validCalls;
+          }
+        }
+      }
+    }
+
+    // 3. 移除孤儿 tool 消息（其 tool_call_id 不在任何 assistant(tool_calls) 中）
+    //    注意：不能盲目移除末尾所有 tool 消息，正常配对的也要保留
+    const remainingCallIds = new Set();
+    for (const msg of result) {
+      if (msg.role === 'assistant' && Array.isArray(msg.tool_calls)) {
+        for (const tc of msg.tool_calls) remainingCallIds.add(tc.id);
+      }
+    }
+    for (let i = result.length - 1; i >= 0; i--) {
+      if (result[i].role === 'tool' && result[i].tool_call_id && !remainingCallIds.has(result[i].tool_call_id)) {
+        result.splice(i, 1);
+      }
+    }
+
+    return result;
+  }
+
+  /**
    * 构建LLM API请求体
-   * 
+   *
    * 根据不同提供商的API格式构建请求体：
    * - OpenAI兼容格式：messages, tools, stream等
    * - Anthropic格式：messages, system, tools, max_tokens等
@@ -888,11 +946,15 @@ export class AIModelManager extends EventEmitter {
 
     const isAnthropic = config.provider.toLowerCase() === 'anthropic';
 
+    // ========== 终极清理：确保 tool_calls 完整性 ==========
+    // DeepSeek 要求每个 assistant(tool_calls) 的每个 tool_call_id 都有对应的 tool 响应
+    const sanitizedMessages = this._sanitizeToolMessages(messages);
+
     if (isAnthropic) {
       // Anthropic Claude API格式
       // 提取system消息
-      const systemMessage = messages.find(m => m.role === 'system');
-      const nonSystemMessages = messages.filter(m => m.role !== 'system');
+      const systemMessage = sanitizedMessages.find(m => m.role === 'system');
+      const nonSystemMessages = sanitizedMessages.filter(m => m.role !== 'system');
 
       const requestBody = {
         model: config.name,
@@ -921,7 +983,7 @@ export class AIModelManager extends EventEmitter {
       // OpenAI兼容格式
       const requestBody = {
         model: config.name,
-        messages: messages,
+        messages: sanitizedMessages,
         temperature: params.temperature,
         max_tokens: params.max_tokens,
         top_p: params.top_p,
@@ -1091,13 +1153,6 @@ export class AIModelManager extends EventEmitter {
   async _executeLLMRequest(endpoint, apiKey, isAnthropic, requestBody, options) {
     const { timeout, stream, signal: externalSignal, onChunk } = options;
 
-    // 创建超时控制器
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
-
-    // 合并中止信号
-    const combinedSignal = this._mergeSignals(controller.signal, externalSignal);
-
     // 构建请求头
     const headers = {
       'Content-Type': 'application/json',
@@ -1112,6 +1167,14 @@ export class AIModelManager extends EventEmitter {
     } else {
       headers['Authorization'] = `Bearer ${apiKey}`;
     }
+
+    // 流式模式：使用更宽松的超时策略
+    // thinking 模型可能思考很久才输出首个 token，总超时容易误杀
+    const effectiveTimeout = stream ? timeout * 2 : timeout;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
+
+    const combinedSignal = this._mergeSignals(controller.signal, externalSignal);
 
     try {
       const response = await fetch(endpoint, {
@@ -1145,11 +1208,19 @@ export class AIModelManager extends EventEmitter {
         );
       }
 
-      return await this._parseStreamResponse(response, isAnthropic, onChunk, timeoutId);
+      // 流式读活超时：每次收到数据就重置，防止 thinking 等长思考阶段被误杀
+      const streamReadTimeout = 60000; // 读活超时：60秒内必须收到数据
+      let streamTimeoutId = setTimeout(() => controller.abort(), streamReadTimeout);
+      const resetStreamTimeout = () => {
+        clearTimeout(streamTimeoutId);
+        streamTimeoutId = setTimeout(() => controller.abort(), streamReadTimeout);
+      };
+
+      return await this._parseStreamResponse(response, isAnthropic, onChunk, timeoutId, resetStreamTimeout);
     } catch (error) {
       clearTimeout(timeoutId);
       if (error.name === 'AbortError') {
-        throw new Error(`API调用超时 (${timeout}ms)`);
+        throw new Error(`API调用超时 (${effectiveTimeout}ms)`);
       }
       throw error;
     }
@@ -1277,7 +1348,7 @@ export class AIModelManager extends EventEmitter {
    * @returns {Promise<Object>} 完整结果
    * @private
    */
-  async _parseStreamResponse(response, isAnthropic, onChunk, timeoutId) {
+  async _parseStreamResponse(response, isAnthropic, onChunk, timeoutId, resetTimeout) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -1295,6 +1366,9 @@ export class AIModelManager extends EventEmitter {
           clearTimeout(timeoutId);
           break;
         }
+
+        // 每收到数据就重置超时（读活超时），防止 thinking 长时间思考被误杀
+        if (resetTimeout) resetTimeout();
 
         // 解码并追加到缓冲区
         buffer += decoder.decode(value, { stream: true });
@@ -1631,11 +1705,8 @@ export class AIModelManager extends EventEmitter {
 
       this.updatePerformanceMetrics('failure');
 
-      // 6. Fallback：如果主模型连续失败，尝试备用模型
-      if (modelInstance.consecutiveErrors >= 2 && this.config.enableFallback) {
-        this.log(`模型 ${targetModel} 连续失败，尝试fallback...`);
-        return this._executeWithFallback(messages, options, targetModel, callOptions, error);
-      }
+      // 6. 不降级：重试全部失败直接报错
+      this.log(`模型 ${targetModel} 重试全部失败: ${error.message}`);
 
       this.emit('modelCallFailed', { model: targetModel, error });
       throw error;
@@ -1953,18 +2024,14 @@ export class AIModelManager extends EventEmitter {
       } catch (error) {
         lastError = error;
         
-        // 对于4xx错误（非5xx/网络错误），不重试（可能是参数错误）
-        if (error.message && /4\d{2}/.test(error.message)) {
+        // 429限流/408超时可以重试，其他4xx不重试（参数错误、密钥无效等）
+        if (error.message && /4\d{2}/.test(error.message) && !/429|408/.test(error.message)) {
+          this.log();
           throw error;
         }
 
         if (attempt < maxAttempts) {
-          const delay = Math.min(
-            this.config.retryDelay * Math.pow(2, attempt - 1),
-            this.config.retryDelay * 10  // 最大延迟不超过基础延迟的10倍
-          );
-          this.log(`第 ${attempt} 次尝试失败，${delay}ms后重试: ${error.message}`);
-          await this.sleep(delay);
+          // 不等待，立即重试
         }
       }
     }

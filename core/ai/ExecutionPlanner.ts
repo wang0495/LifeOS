@@ -4,6 +4,7 @@
  */
 
 import { EventEmitter } from '../../utils/EventEmitter.js';
+import { getLocalStorageItem, setLocalStorageItem } from '../../services/storageService';
 
 export interface ExecutionStep {
   id: string;
@@ -595,8 +596,7 @@ export class ExecutionEngine extends EventEmitter {
     const { target } = params;
 
     if (target === 'tasks') {
-      const tasksData = localStorage.getItem('sop-tasks');
-      const tasks = tasksData ? JSON.parse(tasksData) : [];
+      const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
       // 分析任务状态
       const analysis = {
@@ -616,8 +616,7 @@ export class ExecutionEngine extends EventEmitter {
   private async sortData(params: any): Promise<void> {
     const { sortBy = 'priority' } = params;
 
-    const tasksData = localStorage.getItem('sop-tasks');
-    const tasks = tasksData ? JSON.parse(tasksData) : [];
+    const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
     // 按优先级排序
     const priorityOrder = { urgent: 4, high: 3, medium: 2, low: 1 };
@@ -627,7 +626,7 @@ export class ExecutionEngine extends EventEmitter {
       return priorityB - priorityA;
     });
 
-    localStorage.setItem('sop-tasks', JSON.stringify(tasks));
+    setLocalStorageItem('sop-tasks', tasks);
     console.log(`  ✅ 已按 ${sortBy} 排序 ${tasks.length} 个任务`);
   }
 
@@ -638,14 +637,13 @@ export class ExecutionEngine extends EventEmitter {
     const { target, id, updates } = params;
 
     if (target === 'tasks' || !target) {
-      const tasksData = localStorage.getItem('sop-tasks');
-      const tasks = tasksData ? JSON.parse(tasksData) : [];
+      const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
       const updatedTasks = tasks.map((t: any) =>
         t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t
       );
 
-      localStorage.setItem('sop-tasks', JSON.stringify(updatedTasks));
+      setLocalStorageItem('sop-tasks', updatedTasks);
       console.log(`  ✅ 已更新任务: ${id}`);
     }
   }
@@ -657,8 +655,7 @@ export class ExecutionEngine extends EventEmitter {
     const { target, data } = params;
 
     if (target === 'task' || !target) {
-      const tasksData = localStorage.getItem('sop-tasks');
-      const tasks = tasksData ? JSON.parse(tasksData) : [];
+      const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
       const newTask = {
         id: `task-${Date.now()}`,
@@ -667,11 +664,10 @@ export class ExecutionEngine extends EventEmitter {
       };
 
       tasks.push(newTask);
-      localStorage.setItem('sop-tasks', JSON.stringify(tasks));
+      setLocalStorageItem('sop-tasks', tasks);
       console.log(`  ✅ 已创建任务: ${newTask.id}`);
     } else if (target === 'event') {
-      const eventsData = localStorage.getItem('sop-calendar-events');
-      const events = eventsData ? JSON.parse(eventsData) : [];
+      const events = getLocalStorageItem<any[]>('sop-calendar-events', []);
 
       const newEvent = {
         id: `event-${Date.now()}`,
@@ -680,7 +676,7 @@ export class ExecutionEngine extends EventEmitter {
       };
 
       events.push(newEvent);
-      localStorage.setItem('sop-calendar-events', JSON.stringify(events));
+      setLocalStorageItem('sop-calendar-events', events);
       console.log(`  ✅ 已创建事件: ${newEvent.id}`);
     }
   }
@@ -692,11 +688,10 @@ export class ExecutionEngine extends EventEmitter {
     const { target, id } = params;
 
     if (target === 'task' || !target) {
-      const tasksData = localStorage.getItem('sop-tasks');
-      const tasks = tasksData ? JSON.parse(tasksData) : [];
+      const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
 
       const filteredTasks = tasks.filter((t: any) => t.id !== id);
-      localStorage.setItem('sop-tasks', JSON.stringify(filteredTasks));
+      setLocalStorageItem('sop-tasks', filteredTasks);
       console.log(`  ✅ 已删除任务: ${id}`);
     }
   }
@@ -708,10 +703,8 @@ export class ExecutionEngine extends EventEmitter {
     console.log('  📅 执行智能排程...');
 
     // 获取任务和日历数据
-    const tasksData = localStorage.getItem('sop-tasks');
-    const tasks = tasksData ? JSON.parse(tasksData) : [];
-    const eventsData = localStorage.getItem('sop-calendar-events');
-    const events = eventsData ? JSON.parse(eventsData) : [];
+    const tasks = getLocalStorageItem<any[]>('sop-tasks', []);
+    const events = getLocalStorageItem<any[]>('sop-calendar-events', []);
 
     // 简单的排程逻辑: 为高优先级任务分配时间
     const highPriorityTasks = tasks.filter(
@@ -737,8 +730,8 @@ export class ExecutionEngine extends EventEmitter {
       task.scheduled = true;
     }
 
-    localStorage.setItem('sop-calendar-events', JSON.stringify(events));
-    localStorage.setItem('sop-tasks', JSON.stringify(tasks));
+    setLocalStorageItem('sop-calendar-events', events);
+    setLocalStorageItem('sop-tasks', tasks);
     console.log(`  ✅ 已为 ${highPriorityTasks.length} 个任务排程`);
   }
 

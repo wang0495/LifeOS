@@ -1,11 +1,16 @@
 // 服务器入口文件
 
+// 加载 .env 环境变量（必须在其他 import 之前）
+import 'dotenv/config';
+
 import express from 'express';
 import cors from 'cors';
 import { PORT, CORS_CONFIG, API_PREFIX, DATABASE_CONFIG } from './config';
 import authRoutes from './routes/auth';
 import dataRoutes from './routes/data';
 import logsRoutes from './routes/logs';
+import websearchRoutes from './routes/websearch';
+import aiRoutes from './routes/ai';
 import apiLogger from './middleware/apiLogger.js';
 import { AceBaseServer } from 'acebase-server';
 
@@ -18,19 +23,25 @@ if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
+import http from 'http';
+import { createSyncSocketServer } from './ws/syncSocketServer';
+import { initBroadcast } from './ws/broadcastService';
+
 // 创建Express应用
 const app = express();
 
 // 配置中间件
 app.use(cors(CORS_CONFIG));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(apiLogger);
 
 // 配置路由
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/data`, dataRoutes);
 app.use(`${API_PREFIX}/logs`, logsRoutes);
+app.use(`${API_PREFIX}/websearch`, websearchRoutes);
+app.use(`${API_PREFIX}/ai`, aiRoutes);
 
 // IP 定位 — 服务端请求，无 CORS 限制
 app.get(`${API_PREFIX}/location`, async (req, res) => {
@@ -43,7 +54,8 @@ app.get(`${API_PREFIX}/location`, async (req, res) => {
     }
 
     // 方案1: 高德 IP 定位 REST API（对中国 IP 最准确）
-    const amapKey = process.env.AMAP_KEY || '2df3d108843bdc057fdf1e23918ba2f9';
+    const amapKey = process.env.AMAP_KEY;
+    if (!amapKey) throw new Error('AMAP_KEY 未配置');
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
@@ -129,5 +141,12 @@ if (DATABASE_CONFIG.sync) {
   }
 }
 
-// 导出应用（用于测试和启动脚本）
-export default app;
+// 导出应用和 WS 初始化函数（供 start-backend.ts 使用）
+export { app };
+
+export function createHTTPServerWithWS() {
+  const httpServer = http.createServer(app);
+  const io = createSyncSocketServer(httpServer);
+  initBroadcast(io);
+  return { httpServer, io };
+}

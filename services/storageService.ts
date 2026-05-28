@@ -1,19 +1,17 @@
-// 本地存储服务
+// 本地存储服务 — API 后端 + localStorage 缓存
 
-// 导入会话管理器
-import { sessionManager } from '../auth/SessionManager';
 // 导入DataManager
 import { dataManager } from '../core/data/DataManager';
+import { apiSet, apiGet, apiRemove } from './apiDataService';
 
-// API基础URL
-const API_BASE_URL = 'http://localhost:3030/api';
+// 是否启用 API 后端（写入时同时写 API）
+const USE_API_BACKEND = true;
 
 // 生成UUID的辅助函数，兼容旧浏览器
 const generateUUID = (): string => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  // 降级方案：使用时间戳和随机数生成UUID
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
 };
 
@@ -200,17 +198,23 @@ export const getLocalStorageItem = <T>(key: string, defaultValue: T): T => {
 };
 
 export const setLocalStorageItem = <T>(key: string, value: T): void => {
-  // 特殊处理会话数据，避免循环依赖
   const isSessionKey = key === 'sop-session';
   const storageKey = isSessionKey ? key : generateUserKey(key);
   localStorage.setItem(storageKey, JSON.stringify(value));
+  // 同步到 API 后端（非系统键）
+  if (USE_API_BACKEND && !isSessionKey) {
+    apiSet(key, value);
+  }
 };
 
 export const removeLocalStorageItem = (key: string): void => {
-  // 特殊处理会话数据，避免循环依赖
   const isSessionKey = key === 'sop-session';
   const storageKey = isSessionKey ? key : generateUserKey(key);
   localStorage.removeItem(storageKey);
+  // 同步到 API 后端（非系统键）
+  if (USE_API_BACKEND && !isSessionKey) {
+    apiRemove(key);
+  }
 };
 
 export const clearLocalStorage = (): void => {
@@ -665,5 +669,52 @@ const migrateData = (): void => {
     console.error('数据迁移失败:', error);
     // 迁移失败时不标记完成，允许后续尝试
     // 避免影响其他功能的数据存取
+  }
+};
+
+/**
+ * 用户数据迁移：将无前缀的旧 localStorage 数据迁移到带 user-{userId}- 前缀的新 key
+ * 在用户首次登录后调用，确保旧数据不会丢失
+ * 每个用户只迁移一次（用 `data-prefix-migrated-{userId}` 标记）
+ */
+export const migrateToUserPrefix = (userId: string): void => {
+  if (!userId) return;
+
+  const flag = `data-prefix-migrated-${userId}`;
+  if (localStorage.getItem(flag) === 'true') return;
+
+  // 所有可能的 SOP 数据 key（不含前缀）
+  const knownKeys = [
+    'sop-tasks', 'sop-emotion-records', 'sop-pomodoro-sessions',
+    'sop-pomodoro-settings', 'sop-pomodoro-stats', 'pomodoro_detailed_analytics',
+    'ai_conversation_history', 'sop-journal', 'sop-socialnetwork',
+    'sop-creativeinspiration', 'sop-readingmanagement', 'sop-lifemap',
+    'socialContacts', 'socialGroups', 'gifts', 'settingItems', 'wishlistItems',
+    'financialAccounts', 'financialTransactions', 'assets',
+    'fitnessProfile', 'weightRecords', 'workoutPlans', 'workoutLogs',
+    'mealLogs', 'recipes',
+    'diaryEntries', 'knowledgeEntries', 'habits', 'dailyHabits',
+    'weeklyHabitOverviews', 'monthlyHabitDashboards', 'habitGoals',
+    'habitDefinitions', 'excuseSolutions', 'rewards',
+    'lifeos-chat-history', 'readingBooks', 'budgets',
+  ];
+
+  const prefix = `user-${userId}-`;
+  let migrated = 0;
+
+  for (const key of knownKeys) {
+    const newKey = prefix + key;
+    // 只在：旧 key 存在 + 新 key 不存在 时迁移
+    const oldValue = localStorage.getItem(key);
+    const newValue = localStorage.getItem(newKey);
+    if (oldValue !== null && newValue === null) {
+      localStorage.setItem(newKey, oldValue);
+      migrated++;
+    }
+  }
+
+  localStorage.setItem(flag, 'true');
+  if (migrated > 0) {
+    console.log(`[数据迁移] 已为用户 ${userId} 迁移 ${migrated} 条旧数据到新前缀`);
   }
 };
