@@ -317,7 +317,7 @@ export class LingxiLifeEngine {
     this.state.curiosity = Math.min(100, this.state.curiosity + 10);
     this.state.energy = Math.min(100, this.state.energy + 10);
 
-    // 用户不活跃时情绪回归（2 小时无消息后开始）
+    // 用户不活跃时情绪回归（4 小时无消息后开始）
     this.state.ticksWithoutUser++;
     if (this.state.ticksWithoutUser >= 12) {
       if (this.state.mood > 0) {
@@ -395,13 +395,12 @@ export class LingxiLifeEngine {
       return;
     }
 
-    // 优先级 2：2 小时无消息强制触发
+    // 优先级 2：4 小时无消息强制触发（24 ticks * 10min）
     const jitter = Math.floor(Math.random() * 6) - 2;
-    if (this.state.ticksWithoutUser >= (12 + jitter) && hour >= 6 && hour < 24) {
+    if (this.state.ticksWithoutUser >= (24 + jitter) && hour >= 6 && hour < 24) {
       this.generateInitiation().then(msg => {
         if (msg) {
           this.enqueueProactive(msg);
-          this.state.ticksWithoutUser = 0;
         }
       });
       return;
@@ -419,7 +418,6 @@ export class LingxiLifeEngine {
         if (msg) {
           this.enqueueProactive(msg);
           this.state.socialNeed -= 25;
-          this.state.ticksWithoutUser = 0;
         }
       });
       return;
@@ -521,6 +519,8 @@ export class LingxiLifeEngine {
 
   private enqueueProactive(message: string): void {
     this.proactiveQueue.push(message);
+    // 任何主动消息发出后都重置计时，避免叠加导致太频繁
+    this.state.ticksWithoutUser = 0;
     // 如果有注册的主动消息处理器，立即调用
     if (this.onProactiveMessage) {
       const isFallback = [

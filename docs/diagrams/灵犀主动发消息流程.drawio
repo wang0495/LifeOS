@@ -1,0 +1,211 @@
+<mxfile host="Electron" agent="Claude Code">
+  <diagram id="proactive-message-flow" name="灵犀主动发消息">
+    <mxGraphModel dx="1212" dy="793" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=20;fontStyle=1;fontColor=#333333;" value="灵犀主动发消息 — 完整流程图" vertex="1">
+          <mxGeometry height="40" width="400" x="500" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="entry" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=20;" value="&lt;b&gt;LingxiProvider&lt;/b&gt;&lt;br&gt;LingxiContext.tsx:82" vertex="1">
+          <mxGeometry height="50" width="240" x="490" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_1" edge="1" parent="1" source="entry" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#6c8ebf;" target="start_engine">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="start_engine" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;arcSize=20;" value="&lt;b&gt;life.start()&lt;/b&gt;&lt;br&gt;LifeEngine.ts:162&lt;br&gt;启动定时器 setInterval(tick, 600_000)&lt;br&gt;每 10 分钟执行一次 tick" vertex="1">
+          <mxGeometry height="70" width="260" x="480" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_2" edge="1" parent="1" source="start_engine" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#6c8ebf;" target="tick">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="tick" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;arcSize=15;" value="&lt;b&gt;tick()&lt;/b&gt; LifeEngine.ts:314&lt;br&gt;─────────────────────────&lt;br&gt;① socialNeed += 16（社交需求增长）&lt;br&gt;② curiosity += 10（好奇心增长）&lt;br&gt;③ energy += 10（能量恢复）&lt;br&gt;④ ticksWithoutUser++（无用户计时）" vertex="1">
+          <mxGeometry height="100" width="280" x="470" y="260" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_3" edge="1" parent="1" source="tick" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;" target="update_state">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="update_state" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;arcSize=20;" value="&lt;b&gt;updateState()&lt;/b&gt; line:349&lt;br&gt;根据 mood/socialNeed/curiosity/energy&lt;br&gt;计算当前状态：idle / interacting / exploring" vertex="1">
+          <mxGeometry height="60" width="240" x="490" y="390" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_4a" edge="1" parent="1" source="update_state" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;" target="decide">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_4b" edge="1" parent="1" source="update_state" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999999;dashed=1;" target="reminders">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_4c" edge="1" parent="1" source="update_state" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999999;dashed=1;" target="emotion_check">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="emotion_check" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#cccccc;fontSize=10;arcSize=20;" value="&lt;b&gt;emotionEngine&lt;/b&gt;&lt;br&gt;checkGrumpyResolve()&lt;br&gt;checkShyResolve()" vertex="1">
+          <mxGeometry height="55" width="160" x="1050" y="390" as="geometry" />
+        </mxCell>
+        <mxCell id="reminders" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;arcSize=20;" value="&lt;b&gt;checkDueReminders()&lt;/b&gt;&lt;br&gt;LifeEngine.ts:455" vertex="1">
+          <mxGeometry height="40" width="180" x="1090" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="decide" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;fontStyle=1;arcSize=15;" value="&lt;b&gt;decideAutonomousAction()&lt;/b&gt;&lt;br&gt;LifeEngine.ts:364 — 主动消息决策中枢" vertex="1">
+          <mxGeometry height="50" width="280" x="470" y="490" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" value="① 早安消息&lt;br&gt;工作日 8-9点 / 周末 9-10点&lt;br&gt;&amp;amp;&amp;amp; 今天还没发过?" vertex="1">
+          <mxGeometry height="100" width="200" x="250" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p0_yes" edge="1" parent="1" source="decide" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#82b366;fontStyle=1;fontSize=11;" target="p0_check" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_gen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;arcSize=20;" value="generateMorningMessage()&lt;br&gt;line:617&lt;br&gt;LLM 生成早安文案（含天气/心情）" vertex="1">
+          <mxGeometry height="55" width="160" x="80" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p0_gen" edge="1" parent="1" source="p0_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#82b366;" target="p0_gen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p0_no" edge="1" parent="1" source="p0_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;fontStyle=0;fontSize=10;dashed=1;" target="p1_check" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" value="② 晚安消息&lt;br&gt;22-23点 &amp;amp;&amp;amp; 今天还没发过?" vertex="1">
+          <mxGeometry height="100" width="200" x="250" y="720" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_gen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;arcSize=20;" value="generateNightMessage()&lt;br&gt;line:648&lt;br&gt;LLM 生成晚安问候" vertex="1">
+          <mxGeometry height="50" width="160" x="80" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p1_yes" edge="1" parent="1" source="p1_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#82b366;fontStyle=1;fontSize=11;" target="p1_gen" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p1_no" edge="1" parent="1" source="p1_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;fontSize=10;dashed=1;" target="p2_check" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" value="③ 4小时无消息强制触发&lt;br&gt;ticksWithoutUser ≥ 24+jitter&lt;br&gt;&amp;amp;&amp;amp; 6-24点" vertex="1">
+          <mxGeometry height="100" width="200" x="470" y="590" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_decide_p2" edge="1" parent="1" source="decide" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;" target="p2_check" value="进入判断">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_gen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;arcSize=20;" value="generateInitiation()&lt;br&gt;line:537&lt;br&gt;LLM 生成开场白&lt;br&gt;（带记忆+上下文）" vertex="1">
+          <mxGeometry height="65" width="170" x="720" y="605" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p2_yes" edge="1" parent="1" source="p2_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;fontStyle=1;fontSize=11;" target="p2_gen" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p2_no" edge="1" parent="1" source="p2_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;fontSize=10;dashed=1;" target="p3_check" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" value="④ 社交需求驱动&lt;br&gt;state==interacting&lt;br&gt;&amp;amp;&amp;amp; socialNeed&gt;55&lt;br&gt;&amp;amp;&amp;amp; 60%概率×proactivity" vertex="1">
+          <mxGeometry height="110" width="200" x="470" y="730" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_gen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;arcSize=20;" value="generateInitiation()&lt;br&gt;同上，LLM 生成聊天开场&lt;br&gt;socialNeed -= 25" vertex="1">
+          <mxGeometry height="55" width="170" x="720" y="740" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p3_yes" edge="1" parent="1" source="p3_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;fontStyle=1;fontSize=11;" target="p3_gen" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p3_no" edge="1" parent="1" source="p3_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;fontSize=10;dashed=1;" target="p4_check" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" value="⑤ 碎碎念（好奇探索）&lt;br&gt;state==exploring&lt;br&gt;&amp;amp;&amp;amp; curiosity&gt;70&lt;br&gt;&amp;amp;&amp;amp; 40%概率×proactivity" vertex="1">
+          <mxGeometry height="110" width="200" x="470" y="880" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_gen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;arcSize=20;" value="doExploration()&lt;br&gt;line:587&lt;br&gt;LLM 生成探索性话题&lt;br&gt;curiosity -= 30" vertex="1">
+          <mxGeometry height="60" width="170" x="720" y="890" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p4_yes" edge="1" parent="1" source="p4_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#d6b656;fontStyle=1;fontSize=11;" target="p4_gen" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p4_no" edge="1" parent="1" source="p4_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;fontSize=10;dashed=1;" target="p5_check" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_check" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" value="⑥ 深夜提醒&lt;br&gt;凌晨 0-6 点&lt;br&gt;&amp;amp;&amp;amp; ticksWithoutUser&lt;3&lt;br&gt;&amp;amp;&amp;amp; 15%概率" vertex="1">
+          <mxGeometry height="110" width="200" x="470" y="1030" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_hardcode" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;arcSize=20;" value="硬编码消息：&lt;br&gt;&#39;你怎么还不睡呀，身体要紧哦&#39;" vertex="1">
+          <mxGeometry height="45" width="200" x="720" y="1045" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_p5_yes" edge="1" parent="1" source="p5_check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#9673a6;fontStyle=1;fontSize=11;" target="p5_hardcode" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weather_box" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;arcSize=15;" value="&lt;b&gt;onWeatherChange(weather)&lt;/b&gt;&lt;br&gt;LifeEngine.ts:226&lt;br&gt;─────────────────&lt;br&gt;外部调用，天气数据更新时触发" vertex="1">
+          <mxGeometry height="80" width="220" x="1050" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="weather_cond" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" value="天气状况变化？&lt;br&gt;（晴→雨等）" vertex="1">
+          <mxGeometry height="80" width="160" x="1070" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="weather_daily" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" value="每天6-10点首次？" vertex="1">
+          <mxGeometry height="70" width="160" x="1070" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_w1" edge="1" parent="1" source="weather_box" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;" target="weather_cond">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_w2" edge="1" parent="1" source="weather_cond" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;fontSize=10;" target="enqueue_weather" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_w3" edge="1" parent="1" source="weather_daily" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;fontSize=10;" target="enqueue_weather" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="reminders_detail" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;arcSize=15;" value="&lt;b&gt;checkDueReminders()&lt;/b&gt;&lt;br&gt;LifeEngine.ts:455&lt;br&gt;─────────────────&lt;br&gt;从 UnifiedDataService 拉任务&lt;br&gt;找带 &#39;reminder&#39; 标签且到期的任务" vertex="1">
+          <mxGeometry height="80" width="220" x="1310" y="360" as="geometry" />
+        </mxCell>
+        <mxCell id="enqueue_weather" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;arcSize=20;" value="" vertex="1">
+          <mxGeometry height="10" width="10" x="1270" y="230" as="geometry" />
+        </mxCell>
+        <mxCell id="enqueue_reminder" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;arcSize=20;" value="" vertex="1">
+          <mxGeometry height="10" width="10" x="1270" y="500" as="geometry" />
+        </mxCell>
+        <mxCell id="enqueue" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;arcSize=10;" value="&lt;b&gt;enqueueProactive(message)&lt;/b&gt;&lt;br&gt;LifeEngine.ts:522&lt;br&gt;─────────────────&lt;br&gt;① push 到 proactiveQueue&lt;br&gt;② ticksWithoutUser = 0（统一重置计时）&lt;br&gt;③ 判断 source：固定消息→&#39;fallback&#39;，LLM→&#39;llm&#39;" vertex="1">
+          <mxGeometry height="110" width="240" x="930" y="600" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e0" edge="1" parent="1" source="p0_gen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e1" edge="1" parent="1" source="p1_gen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e2" edge="1" parent="1" source="p2_gen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e3" edge="1" parent="1" source="p3_gen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e4" edge="1" parent="1" source="p4_gen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_e5" edge="1" parent="1" source="p5_hardcode" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_ew" edge="1" parent="1" source="weather_cond" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;dashed=1;" target="enqueue_weather">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_ew2" edge="1" parent="1" source="weather_daily" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;dashed=1;" target="enqueue_weather">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_er" edge="1" parent="1" source="reminders_detail" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#9673a6;dashed=1;" target="enqueue_reminder">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_ew_to_e" edge="1" parent="1" source="enqueue_weather" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#6c8ebf;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_er_to_e" edge="1" parent="1" source="enqueue_reminder" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#9673a6;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_callback" edge="1" parent="1" source="enqueue" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=2;strokeColor=#b85450;" target="handler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="handler" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;fontStyle=1;arcSize=10;" value="&lt;b&gt;onProactiveMessage(message, source)&lt;/b&gt;&lt;br&gt;LifeEngine.ts:132&lt;br&gt;─────────────────&lt;br&gt;由 LingxiProvider 注册的回调函数&lt;br&gt;实际消费者：SOPAgentLoop / AIChatUI" vertex="1">
+          <mxGeometry height="80" width="260" x="1110" y="980" as="geometry" />
+        </mxCell>
+        <mxCell id="inject_box" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=10;arcSize=15;dashed=1;" value="&lt;b&gt;注入点：LingxiContext.tsx&lt;/b&gt;&lt;br&gt;─────────────────&lt;br&gt;line:145 setProactiveHandler(callback)&lt;br&gt;→ lifeRef.current.setProactiveHandler(handler)&lt;br&gt;&lt;br&gt;回调在 SOPAgentLoop 中设置，&lt;br&gt;负责把消息推送到聊天界面" vertex="1">
+          <mxGeometry height="100" width="230" x="1260" y="780" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_inject" edge="1" parent="1" source="inject_box" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#999;dashed=1;" target="handler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="fallback_list" parent="1" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;align=left;spacingLeft=8;" value="&lt;b&gt;Fallback 固定消息（9条）&lt;/b&gt;&lt;br&gt;─────────────────&lt;br&gt;&#39;在干嘛呢～&#39;&lt;br&gt;&#39;今天心情不错，想跟你聊聊&#39;&lt;br&gt;&#39;嘿嘿，想你了&#39;&lt;br&gt;&#39;在忙吗&#39;&lt;br&gt;&#39;没什么事，就是想问问你&#39;&lt;br&gt;&#39;今天过得怎么样&#39;&lt;br&gt;&#39;你还在吗...&#39;&lt;br&gt;&#39;有点无聊&#39;&lt;br&gt;&#39;想跟你说话&#39;" vertex="1">
+          <mxGeometry height="145" width="200" x="1220" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow_fb" edge="1" parent="1" source="fallback_list" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeWidth=1;strokeColor=#d6b656;dashed=1;" target="enqueue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="state_note" parent="1" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;align=left;spacingLeft=8;" value="&lt;b&gt;LifeState 状态变化规则&lt;/b&gt;&lt;br&gt;─────────────────&lt;br&gt;onUserMessage(): mood+0.5, socialNeed-15&lt;br&gt;onUserIgnore(): 连续忽略 mood 衰减&lt;br&gt;onUserPraise(): mood+1.5, energy+5&lt;br&gt;onUserCompleteTask(): mood+1.0&lt;br&gt;&lt;br&gt;ticksWithoutUser ≥ 24 时 mood 回归中线" vertex="1">
+          <mxGeometry height="160" width="240" x="100" y="150" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
